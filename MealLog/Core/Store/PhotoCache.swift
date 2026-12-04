@@ -36,9 +36,13 @@ final class PhotoCache {
     func data(_ picture: Picture, client: APIClient) async -> Data? {
         if let data = cached(picture) { return data }
         guard let loaded = try? await client.picture(picture) else { return nil }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? loaded.write(to: directory.appending(path: picture.fileName), options: .atomic)
+        store(loaded, for: picture)
         return loaded
+    }
+
+    func store(_ data: Data, for picture: Picture) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appending(path: picture.fileName), options: .atomic)
     }
 
     func thumbnail(_ picture: Picture, client: APIClient) async -> UIImage? {

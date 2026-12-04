@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftData
 import UIKit
+import WidgetKit
 
 /// 画面が共有する状態。通信は人の操作か、前に来たときだけ（ポーリングしない。DESIGN §7.3）。
 @MainActor @Observable
@@ -63,6 +64,14 @@ final class AppModel {
         }
     }
 
+    /// 今日の記録を取れたら、ウィジェットの数字も置き換える
+    private func updateWidget(_ day: MealsModelDTO) {
+        guard day.day == MealClock.day(of: .now) else { return }
+        let goal = Targets.daily(day.target, on: day.day)[.kcal]?.value ?? 0
+        WidgetSnapshot.save(WidgetSnapshot(day: day.day, eaten: visible(day.meals).total("kcal"), goal: goal, updatedAt: .now))
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     func visible(_ meals: [MealDTO]) -> [MealDTO] { meals.filter { !deletion.hidden.contains($0.id) } }
 
     /// ほかの日にも効く変更のあと。日ごとのキャッシュを捨てて、表示中の日を取り直す
@@ -109,6 +118,8 @@ final class AppModel {
         PhotoCache.shared.removeAll()
         model = nil
         fetchedAt = nil
+        WidgetSnapshot.save(nil)
+        WidgetCenter.shared.reloadAllTimelines()
         statsCache = [:]
         dataVersion += 1
     }
@@ -147,6 +158,7 @@ final class AppModel {
             model = response.model
             fetchedAt = .now
             errorMessage = nil
+            updateWidget(response.model)
             watch.add(response.model.inbox.filter { $0.status == .pending || $0.status == .analyzing }.map(\.id))
             startPolling()
         } catch is CancellationError {

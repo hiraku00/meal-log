@@ -12,17 +12,25 @@ targets:
   MealLog:
     type: application
     platform: iOS
-    sources: [MealLog]
+    sources: [MealLog, Shared]
+    dependencies:
+      - target: MealLogWidget
+    entitlements:
+      path: MealLog/MealLog.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.hiraku.MealLog", "$(AppIdentifierPrefix)com.hiraku.MealLog.shared"]
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.hiraku.MealLog
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "12"
+        CURRENT_PROJECT_VERSION: "13"
     info:
       path: MealLog/Info.plist
       properties:
         CFBundleDisplayName: 食事
+        SharedKeychainGroup: $(AppIdentifierPrefix)com.hiraku.MealLog.shared
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -32,6 +40,29 @@ targets:
         NSPhotoLibraryUsageDescription: 撮影時刻が入っていない画像の日時を、写真アプリから読むために使います。
         BGTaskSchedulerPermittedIdentifiers: [com.hiraku.MealLog.refresh]
         UIBackgroundModes: [fetch]
+  MealLogWidget:
+    type: app-extension
+    platform: iOS
+    sources: [MealLogWidget, Shared]
+    entitlements:
+      path: MealLogWidget/MealLogWidget.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.hiraku.MealLog.widget", "$(AppIdentifierPrefix)com.hiraku.MealLog.shared"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hiraku.MealLog.widget
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "13"
+    info:
+      path: MealLogWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 食事
+        SharedKeychainGroup: $(AppIdentifierPrefix)com.hiraku.MealLog.shared
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   MealLogTests:
     type: bundle.unit-test
     platform: iOS
