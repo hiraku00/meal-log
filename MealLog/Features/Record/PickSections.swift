@@ -41,6 +41,8 @@ struct HistorySections: View {
     @State private var foods: [FoodDTO] = []
     @State private var cache: [String: [HistoryItemDTO]] = [:]
     @State private var message: String?
+    /// 画像を差し替えたら取り直す
+    @State private var reload = 0
 
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
 
@@ -49,13 +51,19 @@ struct HistorySections: View {
             TextField("探す（例: ガパオ、ご飯）。空ならこの食事によく食べる物", text: $term)
             if let message { Text(message).foregroundStyle(.red) }
         }
-        .task(id: "\(mealType.rawValue)|\(query)") { await load() }
+        .task(id: "\(mealType.rawValue)|\(query)|\(reload)") { await load() }
         Section(query.isEmpty ? "よく食べる物（\(mealType.label)・過去60日）" : "履歴（過去60日）") {
             if let history {
                 if history.isEmpty { Text("見つかりません").foregroundStyle(.secondary) }
                 ForEach(history) { item in
-                    row(item.name, detail: "\(Int(item.grams.rounded()))g・\(item.count)回", kcal: (item.per100["kcal"] ?? 0) * item.grams / 100,
-                        source: .past(itemId: item.itemId), grams: item.grams, per100: item.per100)
+                    HStack {
+                        OnePhotoMenu(done: { setImage(item.name, $0) }) { HistoryThumbnail(picture: item.picture) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("\(item.name)の画像を変える")
+                        row(item.name, detail: "\(Int(item.grams.rounded()))g・\(item.count)回", kcal: (item.per100["kcal"] ?? 0) * item.grams / 100,
+                            source: .past(itemId: item.itemId), grams: item.grams, per100: item.per100, picture: item.picture)
+                            .buttonStyle(.borderless)
+                    }
                 }
             } else {
                 ProgressView()
@@ -72,13 +80,13 @@ struct HistorySections: View {
         }
     }
 
-    private func row(_ name: String, detail: String, kcal: Double, source: PickedItem.Source, grams: Double, per100: [String: Double]) -> some View {
+    private func row(_ name: String, detail: String, kcal: Double, source: PickedItem.Source, grams: Double, per100: [String: Double], picture: Picture? = nil) -> some View {
         let picked = items.contains { $0.source == source }
         return Button {
             if picked {
                 items.removeAll { $0.source == source }
             } else {
-                items.append(PickedItem(source: source, name: name, grams: grams, per100: per100))
+                items.append(PickedItem(source: source, name: name, grams: grams, per100: per100, picture: picture))
             }
         } label: {
             HStack {
@@ -92,6 +100,20 @@ struct HistorySections: View {
             }
         }
         .tint(.primary)
+    }
+
+    private func setImage(_ name: String, _ jpeg: Data) {
+        guard let client = model.client else { return }
+        message = nil
+        Task {
+            do {
+                try await client.putItemImage(name: name, jpeg: jpeg)
+                cache = [:]
+                reload += 1
+            } catch {
+                message = "画像を変えられませんでした: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// 入力が止まってから1回だけ読む。同じ条件は覚えておく（本番を叩き続けない）
@@ -164,6 +186,29 @@ struct PickedSection: View {
                 Text("合計 \(Int(total("kcal").rounded()))kcal　P\(Int(total("protein").rounded()))　F\(Int(total("fat").rounded()))　C\(Int(total("carbs").rounded()))")
                     .font(.headline)
             }
+        }
+    }
+}
+
+struct HistoryThumbnail: View {
+    @Environment(AppModel.self) private var model
+    let picture: Picture?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.secondary.opacity(0.15)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo.badge.plus").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 48, height: 48)
+        .clipShape(.rect(cornerRadius: 8))
+        .task(id: picture) {
+            image = nil
+            if let picture, let client = model.client { image = await PhotoCache.shared.thumbnail(picture, client: client) }
         }
     }
 }

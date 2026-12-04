@@ -97,7 +97,10 @@ struct RecordSheet: View {
                         Label("写真から", systemImage: "photo.on.rectangle")
                     }
                     .disabled(capture.isFull)
-                    if method.usesItems { Text("写真は任意です（記録に残すだけで、解析しません）").font(.caption).foregroundStyle(.secondary) }
+                    if method.usesItems {
+                        Text(capture.photos.isEmpty && items.contains { $0.picture != nil } ? "写真を付けなければ、履歴の画像を付けます" : "写真は任意です（記録に残すだけで、解析しません）")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if let message = capture.message { Text(message).foregroundStyle(.red) }
                 }
                 Section {
@@ -162,19 +165,25 @@ struct RecordSheet: View {
     }
 
     private func send() {
-        let photos = capture.photos
+        var jpegs = capture.photos.map(\.output.jpeg)
+        var takenAt = capture.photos.map { $0.output.takenAt.map(MealClock.iso) ?? "" }
+        // 一覧で表示した画像は端末にあるので、圏外でも付けられる
+        if method.usesItems, jpegs.isEmpty, let data = items.compactMap(\.picture).lazy.compactMap({ PhotoCache.shared.cached($0) }).first {
+            jpegs = [data]
+            takenAt = [""]
+        }
         let meal = OutboxMeal(
             eatenAt: eatenAt, mealType: type, placeKind: kind,
             placeName: place.name, placeURL: PlaceURL.extract(place.url) ?? "",
-            note: note, photoCount: photos.count,
-            photoTakenAt: photos.map { $0.output.takenAt.map(MealClock.iso) ?? "" })
+            note: note, photoCount: jpegs.count,
+            photoTakenAt: takenAt)
         if method.usesItems {
             meal.itemsField = method == .menu ? "menuItems" : "pickedItems"
             meal.itemsJSON = PickedItem.json(items, menu: method == .menu)
             meal.menuId = method == .menu ? menuId ?? "" : ""
         }
         do {
-            try model.outbox.add(meal, photos: photos.map(\.output.jpeg))
+            try model.outbox.add(meal, photos: jpegs)
             sent = true
             model.show(day: MealClock.day(of: eatenAt))
             dismiss()
