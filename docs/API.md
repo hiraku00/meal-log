@@ -13,7 +13,7 @@
 | `POST /api/meals/place-link` | 貼った地図リンクから店名を読む（入力が止まってから1回） | `PlaceLinkDTO` |
 | `PUT /api/meals/:id` | 品目の保存・確定（品目は全件送る。使わないフィールドもそのまま返す） | `MealUpdate`（`Core/API/MealEdit.swift`） |
 | `POST /api/meals/:id`（`reanalyze`）・`DELETE /api/meals/:id` | 解析し直す・消す | - |
-| `POST /api/meals/:id/photos`・`DELETE …?photoId=` | 記録した食事の写真を足す・差し替える・消す | - |
+| `POST /api/meals/:id/photos`・`DELETE …?photoId=` | 記録した食事の写真を足す・差し替える・消す（「保存」「確定」のときに送る。1枚だけ残すも削除で行う） | - |
 | `PUT /api/meals/item-images`・`GET /api/meals/item-images/:id` | 履歴の品目の画像を差し替える・表示 | `HistoryItemDTO.imageId` / `photoId` |
 | `GET /api/meals/status?ids=` | 解析待ちがあるときだけ。前では60秒ごと最大15回 | `MealStatusDTO` |
 | `GET /api/meals/history?mealType=&q=` | 履歴の候補（入力が止まってから1回） | `HistoryDTO`（`Core/API/FoodDTO.swift`） |

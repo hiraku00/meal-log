@@ -54,7 +54,7 @@ cd "$PROJECT_DIR"
 for f in "$PROFILE_DIR"/*.mobileprovision; do
   [[ -e "$f" ]] || continue
   APP_ID=$(security cms -D -i "$f" 2>/dev/null | plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null || true)
-  [[ "$APP_ID" == *".$BUNDLE_ID" ]] || continue
+  [[ "$APP_ID" == *".$BUNDLE_ID" || "$APP_ID" == *".$BUNDLE_ID.widget" ]] || continue
   EXPIRATION=$(security cms -D -i "$f" 2>/dev/null | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
   # 値は UTC
   EXPIRATION_EPOCH=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$EXPIRATION" +%s 2>/dev/null || echo 0)

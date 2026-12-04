@@ -12,6 +12,7 @@ struct MealDetailView: View {
     @State private var place: PlaceValue
     @State private var memo: String
     @State private var dirty = false
+    @State private var photos = PhotoEdits()
     @State private var busy = false
     @State private var error: String?
     @State private var editing: String?
@@ -30,6 +31,7 @@ struct MealDetailView: View {
     }
 
     private var waiting: Bool { meal.status == .pending || meal.status == .analyzing }
+    private var changed: Bool { dirty || !photos.isEmpty }
     private var badURL: Bool { place.kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil }
 
     private func total(_ key: String) -> Int { Int(items.reduce(0) { $0 + $1.value(key) }.rounded()) }
@@ -68,7 +70,7 @@ struct MealDetailView: View {
             Section {
                 if meal.status == .confirmed {
                     Button("別の日・食事に複製", systemImage: "plus.square.on.square") { copying = true }
-                        .disabled(dirty)
+                        .disabled(changed)
                 }
                 Button("この食事を消す", role: .destructive) {
                     model.deletion.request(meal.id)
@@ -82,16 +84,17 @@ struct MealDetailView: View {
         .safeAreaInset(edge: .bottom) {
             VStack {
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
+                if busy { ProgressView("保存中…") }
                 if !waiting {
                     HStack {
                         Button { save(confirm: false) } label: { Text("保存").frame(maxWidth: .infinity) }
                             .buttonStyle(.bordered)
-                            .disabled(!dirty || items.isEmpty || badURL || busy)
+                            .disabled(!changed || (items.isEmpty && (dirty || photos.isEmpty)) || badURL || busy)
                         Button { save(confirm: true) } label: {
-                            Text(meal.status == .confirmed && !dirty ? "確定済み" : "確定").frame(maxWidth: .infinity)
+                            Text(meal.status == .confirmed && !changed ? "確定済み" : "確定").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled((meal.status == .confirmed && !dirty) || items.isEmpty || badURL || busy)
+                        .disabled((meal.status == .confirmed && !changed) || items.isEmpty || badURL || busy)
                     }
                     .controlSize(.large)
                 }
@@ -119,63 +122,58 @@ struct MealDetailView: View {
         }
     }
 
-    /// 写真の変更はその場でサーバーに反映する（保存ボタンは要らない）
+    /// 写真の変更は、下の「保存」「確定」を押すまで反映しない
     private var photoSection: some View {
         Section {
-            if !meal.photoIds.isEmpty {
+            if !meal.photoIds.isEmpty || !photos.added.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
-                        ForEach(meal.photoIds, id: \.self) { photoId in
+                        ForEach(meal.photoIds.filter { !photos.removed.contains($0) }, id: \.self) { photoId in
                             VStack {
-                                MealPhoto(id: photoId)
+                                if let jpeg = photos.replaced[photoId] {
+                                    PickedPhoto(jpeg: jpeg, note: "差し替え（未保存）")
+                                } else {
+                                    MealPhoto(id: photoId)
+                                }
                                 if !waiting {
-                                    OnePhotoMenu(done: { jpeg in changePhotos { try await $0.putPhoto(mealId: meal.id, jpeg: jpeg, replacing: photoId) } },
-                                                 extra: photoActions(photoId)) {
+                                    OnePhotoMenu(done: { photos.replace(photoId, with: $0) }, extra: photoActions(photoId)) {
                                         Text("差し替え・消す")
                                     }
                                     .buttonStyle(.borderless)
                                 }
                             }
                         }
+                        ForEach(Array(photos.added.enumerated()), id: \.offset) { index, jpeg in
+                            VStack {
+                                PickedPhoto(jpeg: jpeg, note: "追加（未保存）")
+                                Button("取りやめる") { photos.added.remove(at: index) }.buttonStyle(.borderless)
+                            }
+                        }
                     }
                 }
                 .listRowInsets(EdgeInsets())
             }
-            if !waiting && meal.photoIds.count < CaptureModel.maxPhotos {
-                OnePhotoMenu(done: { jpeg in changePhotos { try await $0.putPhoto(mealId: meal.id, jpeg: jpeg, replacing: nil) } }) {
+            if !waiting && photos.count(of: meal.photoIds) < CaptureModel.maxPhotos {
+                OnePhotoMenu(done: { photos.added.append($0) }) {
                     Label("写真を足す", systemImage: "plus")
                 }
             }
+            if !photos.isEmpty {
+                Button("写真の変更を取り消す", systemImage: "arrow.uturn.backward") { photos = PhotoEdits() }
+            }
         } footer: {
-            if !waiting { Text("差し替えたり消したりした写真は、元に戻せません。") }
+            if !waiting { Text("写真の変更は「保存」か「確定」で反映します。反映した後は元に戻せません。") }
         }
     }
 
     private func photoActions(_ photoId: String) -> [(title: String, role: ButtonRole?, action: () -> Void)] {
         var actions: [(title: String, role: ButtonRole?, action: () -> Void)] = [
-            ("この写真を消す", .destructive, { changePhotos { try await $0.deletePhoto(mealId: meal.id, photoId: photoId) } })
+            ("この写真を消す", .destructive, { photos.remove(photoId) })
         ]
         if meal.photoIds.count > 1 {
-            actions.append(("この1枚だけ残す", .destructive, { changePhotos { try await $0.keepOnlyPhoto(mealId: meal.id, photoId: photoId) } }))
+            actions.append(("この1枚だけ残す", .destructive, { photos.keepOnly(photoId, of: meal.photoIds) }))
         }
         return actions
-    }
-
-    /// 画面を閉じずに取り直す（直しかけの品目は残る）
-    private func changePhotos(_ work: @escaping @Sendable (APIClient) async throws -> Void) {
-        guard let client = model.client, !busy else { return }
-        busy = true
-        error = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await work(client)
-                saved.toggle()
-                await model.refresh()
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
     }
 
     private var itemSection: some View {
@@ -225,17 +223,28 @@ struct MealDetailView: View {
     private func save(confirm: Bool) {
         let update = MealUpdate(confirm: confirm, eatenAt: eatenAt, mealType: mealType, placeKind: place.kind,
                                 placeName: place.name, placeUrl: PlaceURL.extract(place.url) ?? "", items: items)
-        run { try await $0.update(id: meal.id, update) }
+        // 品目の無い食事（解析の失敗）は、写真の変更だけを送る
+        let sendsMeal = !items.isEmpty
+        run { if sendsMeal { try await $0.update(id: meal.id, update) } }
     }
 
-    /// 送れなければ画面に残してエラーを出す
+    /// 先に写真の変更を送る。送れなければ画面に残してエラーを出す
     private func run(_ work: @escaping @Sendable (APIClient) async throws -> Void, after: @escaping () -> Void = {}) {
         guard let client = model.client, !busy else { return }
         busy = true
         error = nil
         Task {
             defer { busy = false }
+            var pending = photos
             do {
+                do {
+                    try await pending.apply(mealId: meal.id, client: client)
+                    photos = pending
+                } catch {
+                    photos = pending
+                    await model.refresh()
+                    throw error
+                }
                 try await work(client)
                 saved.toggle()
                 after()
@@ -245,6 +254,20 @@ struct MealDetailView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+private struct PickedPhoto: View {
+    let jpeg: Data
+    let note: String
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.secondary.opacity(0.15)
+            if let image = UIImage(data: jpeg) { Image(uiImage: image).resizable().scaledToFit() }
+            Text(note).font(.caption).padding(4).background(.regularMaterial, in: .capsule).padding(4)
+        }
+        .frame(width: 260, height: 260)
     }
 }
 

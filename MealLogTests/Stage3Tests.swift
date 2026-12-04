@@ -68,4 +68,27 @@ struct Stage3Tests {
         #expect(deletion.hidden == ["b"])
         #expect(deletion.pending == nil)
     }
+
+    @Test func theWidgetSnapshotGoesThroughTheSharedKeychain() {
+        let before = WidgetSnapshot.load()
+        defer { WidgetSnapshot.save(before) }
+        let snapshot = WidgetSnapshot(day: "2026-01-01", eaten: 2500.4, goal: 2000, updatedAt: Date(timeIntervalSince1970: 0))
+        WidgetSnapshot.save(snapshot)
+        #expect(WidgetSnapshot.load() == snapshot)
+        #expect(snapshot.remaining == -500)
+        WidgetSnapshot.save(nil)
+        #expect(WidgetSnapshot.load() == nil)
+    }
+
+    @Test func photoChangesAreKeptUntilSaved() {
+        var edits = PhotoEdits()
+        edits.replace("a", with: Data([1]))
+        edits.added.append(Data([2]))
+        #expect(edits.count(of: ["a", "b"]) == 3)
+        edits.keepOnly("b", of: ["a", "b"])
+        #expect(edits.removed == ["a"])
+        #expect(edits.replaced.isEmpty && edits.added.isEmpty)
+        edits.replace("a", with: Data([3]))
+        #expect(edits.removed.isEmpty)
+    }
 }

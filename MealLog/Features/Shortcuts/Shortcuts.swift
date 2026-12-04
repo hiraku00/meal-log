@@ -1,24 +1,6 @@
 import AppIntents
 import Observation
 
-/// ショートカットから頼まれたこと。画面が受け取って開く。
-@MainActor @Observable
-final class QuickActions {
-    enum Action { case camera, weight }
-    static let shared = QuickActions()
-    var requested: Action?
-}
-
-struct CaptureMealIntent: AppIntent {
-    static let title: LocalizedStringResource = "食事を撮る"
-    static let supportedModes: IntentModes = .foreground
-
-    @MainActor func perform() async throws -> some IntentResult {
-        QuickActions.shared.requested = .camera
-        return .result()
-    }
-}
-
 struct LogWeightIntent: AppIntent {
     static let title: LocalizedStringResource = "体重を記録"
     static let supportedModes: IntentModes = .foreground

@@ -51,3 +51,5 @@ meallog_connection.json
 *.key
 .claude/
 MealLog/Info.plist
+*.entitlements
+MealLogWidget/Info.plist
