@@ -49,7 +49,7 @@ struct APIClient: Sendable {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         try Self.check(status: http.statusCode, data: data)
@@ -102,7 +102,7 @@ struct APIClient: Sendable {
         return decoded
     }
 
-    private func json(_ method: String, _ path: String, body: Data? = nil) async throws {
+    func json(_ method: String, _ path: String, body: Data? = nil) async throws {
         var request = request(path: path)
         request.httpMethod = method
         if let body {

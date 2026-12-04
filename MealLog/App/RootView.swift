@@ -3,6 +3,8 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
+    @State private var tab = "today"
+    private let actions = QuickActions.shared
 
     var body: some View {
         Group {
@@ -10,15 +12,26 @@ struct RootView: View {
                 // 接続情報が無いうちは、接続の設定だけを出す（DESIGN §8.10）
                 NavigationStack { ConnectionView() }
             } else {
-                TabView {
-                    Tab("今日", systemImage: "fork.knife") { TodayView() }
-                    Tab("設定", systemImage: "gearshape") { SettingsView() }
+                TabView(selection: $tab) {
+                    Tab("今日", systemImage: "fork.knife", value: "today") { TodayView() }
+                    Tab("推移", systemImage: "chart.bar", value: "trends") {
+                        TrendsView { day in
+                            model.show(day: day)
+                            tab = "today"
+                        }
+                    }
+                    Tab("設定", systemImage: "gearshape", value: "settings") { SettingsView() }
+                }
+                .overlay(alignment: .bottom) { undoBar }
+                .onChange(of: actions.requested, initial: true) { _, requested in
+                    if requested != nil { tab = "today" }
                 }
             }
         }
         .onChange(of: phase, initial: true) { _, newPhase in
             if newPhase == .background {
                 model.stopPolling()
+                model.deletion.commitNow()
                 BackgroundRefresh.schedule()
             }
             guard newPhase == .active else { return }
@@ -29,6 +42,21 @@ struct RootView: View {
                 if await model.checkAnalysis(notify: false) { await model.refresh() } else { await model.refreshIfStale() }
                 model.startPolling()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if model.deletion.pending != nil {
+            HStack {
+                Text("食事を消しました")
+                Spacer()
+                Button("元に戻す") { model.deletion.undo() }.bold()
+            }
+            .padding()
+            .background(.regularMaterial, in: .rect(cornerRadius: 12))
+            .padding(.horizontal)
+            .padding(.bottom, 64)
         }
     }
 }

@@ -16,7 +16,7 @@ struct MealDetailView: View {
     @State private var error: String?
     @State private var editing: String?
     @State private var adding = false
-    @State private var confirmingDelete = false
+    @State private var copying = false
     @State private var saved = false
 
     init(meal: MealDTO) {
@@ -66,10 +66,14 @@ struct MealDetailView: View {
                 }
             }
             Section {
-                Button("この食事を消す", role: .destructive) { confirmingDelete = true }
-                    .confirmationDialog("この食事を消します。アプリからは元に戻せません。", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button("消す", role: .destructive) { run { try await $0.deleteMeal(id: meal.id) } }
-                    }
+                if meal.status == .confirmed {
+                    Button("別の日・食事に複製", systemImage: "plus.square.on.square") { copying = true }
+                        .disabled(dirty)
+                }
+                Button("この食事を消す", role: .destructive) {
+                    model.deletion.request(meal.id)
+                    dismiss()
+                }
             }
         }
         .disabled(busy)
@@ -98,6 +102,7 @@ struct MealDetailView: View {
         .onChange(of: mealType) { dirty = true }
         .onChange(of: place) { dirty = true }
         .sensoryFeedback(.success, trigger: saved)
+        .sheet(isPresented: $copying) { CopySheet(meal: meal) }
         .sheet(isPresented: $adding) {
             AddFoodSheet(mealType: mealType) { new in
                 items.append(contentsOf: new)
@@ -268,7 +273,7 @@ struct InboxView: View {
 
     var body: some View {
         List {
-            ForEach(model.model?.inbox ?? []) { meal in
+            ForEach(model.visible(model.model?.inbox ?? [])) { meal in
                 NavigationLink(value: meal.id) {
                     VStack(alignment: .leading) {
                         Text(MealClock.title(of: meal.day)).font(.caption).foregroundStyle(.secondary)

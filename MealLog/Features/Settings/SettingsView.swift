@@ -3,10 +3,13 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(CaptureModel.saveToLibraryKey) private var saveToLibrary = true
+    @State private var editingTarget = false
 
     var body: some View {
         NavigationStack {
             Form {
+                NavigationLink("マイメニュー") { MenuListView() }
+                Button("目標（1日の目安）") { editingTarget = true }
                 NavigationLink("接続") { ConnectionView() }
                 NavigationLink("端末の状態") { DeviceStatusView() }
                 Toggle("撮った写真をライブラリにも保存", isOn: $saveToLibrary)
@@ -21,6 +24,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("設定")
+            .sheet(isPresented: $editingTarget) { TargetEditor() }
         }
     }
 }

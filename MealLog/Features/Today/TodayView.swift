@@ -6,6 +6,11 @@ struct TodayView: View {
     /// 記録の方法を選ぶ対象の食事
     @State private var choosing: MealType?
     @State private var pickingDay = false
+    @State private var copying: MealDTO?
+    @State private var weighing = false
+    @State private var editingTarget = false
+    @State private var failure: String?
+    private let actions = QuickActions.shared
 
     private var waiting: [OutboxMeal] {
         model.outbox.items.filter { MealClock.day(of: $0.eatenAt) == model.day }
@@ -19,6 +24,9 @@ struct TodayView: View {
                 }
                 if let message = model.errorMessage {
                     Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                }
+                if let failure {
+                    Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 }
                 if model.needsAppUpdate {
                     Section { Label("アプリの更新が必要です", systemImage: "arrow.down.circle") }
@@ -39,7 +47,7 @@ struct TodayView: View {
                 }
                 // 記録が無くても、4つの枠は常に出す
                 ForEach([MealType.breakfast, .lunch, .dinner, .snack], id: \.self) { type in
-                    mealSection(type, model.model?.meals.filter { $0.mealType == type } ?? [])
+                    mealSection(type, model.visible(model.model?.meals ?? []).filter { $0.mealType == type })
                 }
             }
             .navigationTitle(MealClock.title(of: model.day))
@@ -67,11 +75,27 @@ struct TodayView: View {
                     ContentUnavailableView("この食事は見つかりません", systemImage: "questionmark")
                 }
             }
+            .onChange(of: model.day) { failure = nil }
             .refreshable {
+                failure = nil
                 model.outbox.flush(ignoringDelay: true)
                 await model.refresh()
             }
             .fullScreenCover(item: $recording) { RecordSheet(request: $0) }
+            .sheet(item: $copying) { CopySheet(meal: $0) }
+            .sheet(isPresented: $weighing) { WeightSheet() }
+            .sheet(isPresented: $editingTarget) { TargetEditor() }
+            .onChange(of: actions.requested, initial: true) { _, requested in
+                guard let requested else { return }
+                actions.requested = nil
+                // 撮る・体重は「いま」の記録なので、今日にする
+                let today = MealClock.day(of: .now)
+                model.show(day: today)
+                switch requested {
+                case .camera: recording = RecordRequest(method: .camera, mealType: MealClock.defaultMealType(at: .now), day: today)
+                case .weight: weighing = true
+                }
+            }
         }
     }
 
@@ -79,6 +103,21 @@ struct TodayView: View {
         Section {
             ForEach(meals) { meal in
                 NavigationLink(value: meal.id) { MealRow(meal: meal) }
+                    .swipeActions {
+                        Button("消す", systemImage: "trash", role: .destructive) { model.deletion.request(meal.id) }
+                        if meal.status == .confirmed {
+                            Button("複製", systemImage: "plus.square.on.square") { copying = meal }.tint(.blue)
+                        }
+                    }
+                    .contextMenu {
+                        if meal.status == .confirmed {
+                            Button("別の日・食事に複製", systemImage: "plus.square.on.square") { copying = meal }
+                        }
+                        if !meal.photoIds.isEmpty && meal.status != .pending && meal.status != .analyzing {
+                            Button("解析し直す", systemImage: "arrow.clockwise") { reanalyze(meal) }
+                        }
+                        Button("消す", systemImage: "trash", role: .destructive) { model.deletion.request(meal.id) }
+                    }
             }
             Button("\(type.label)を記録", systemImage: "plus.circle.fill") { choosing = type }
                 .confirmationDialog("\(type.label)の記録", isPresented: Binding(get: { choosing == type }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
@@ -91,27 +130,37 @@ struct TodayView: View {
         }
     }
 
+    /// 写真の無い記録は解析できないので、サーバーが断る（そのときは理由を出す）
+    private func reanalyze(_ meal: MealDTO) {
+        guard let client = model.client else { return }
+        Task {
+            do {
+                try await client.reanalyze(id: meal.id, note: meal.note)
+                model.watch.add([meal.id])
+                await model.refresh()
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+    }
+
     private func summary(_ data: MealsModelDTO) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(Int(data.meals.total("kcal").rounded())) kcal")
-                    .font(.largeTitle.bold())
-                    .minimumScaleFactor(0.5)
-                HStack(spacing: 16) {
-                    Text("たんぱく質 \(Int(data.meals.total("protein").rounded()))g")
-                    Text("脂質 \(Int(data.meals.total("fat").rounded()))g")
-                    Text("炭水化物 \(Int(data.meals.total("carbs").rounded()))g")
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                if let weight = data.body.today {
-                    Text("体重 \(weight.weightKg.formatted(.number.precision(.fractionLength(1))))kg")
-                        .font(.footnote)
+        let inbox = model.visible(data.inbox)
+        return Section {
+            SummaryView(day: data.day, meals: model.visible(data.meals), target: data.target) { editingTarget = true }
+            Button { weighing = true } label: {
+                LabeledContent("体重") {
+                    if let weight = data.body.today {
+                        Text("\(weight.weightKg.formatted(.number.precision(.fractionLength(1))))kg\(weight.bodyFatPct.map { "　\($0.formatted())%" } ?? "")")
+                    } else {
+                        Text("記録する")
+                    }
                 }
             }
-            if !data.inbox.isEmpty {
+            .tint(.primary)
+            if !inbox.isEmpty {
                 NavigationLink(value: "inbox") {
-                    Label("確認・解析待ち \(data.inbox.count)件", systemImage: "tray")
+                    Label("確認・解析待ち \(inbox.count)件", systemImage: "tray")
                 }
             }
         }
