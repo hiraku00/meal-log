@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftData
+import UIKit
 
 /// 画面が共有する状態。通信は人の操作か、前に来たときだけ（ポーリングしない。DESIGN §7.3）。
 @MainActor @Observable
@@ -16,6 +17,10 @@ final class AppModel {
 
     let outbox: Outbox
     let watch = AnalysisWatch()
+    let deletion = UndoableDelete()
+    /// 体重・目標・メニューなどを変えたら増やす（推移を取り直す）
+    private(set) var dataVersion = 0
+    private var statsCache: [String: (stats: StatsDTO, at: Date)] = [:]
     /// 前に来ているあいだの状態確認は、1回につき最大15分
     private var polling: Task<Void, Never>?
     private let store = CredentialStore()
@@ -28,6 +33,7 @@ final class AppModel {
         credentials = store.load()
         showCached()
         outbox.start { [store] in store.load() }
+        deletion.perform = { [weak self] id in await self?.delete(id) ?? false }
         outbox.onSent = { [weak self] day, pendingId in
             guard let self else { return }
             if let pendingId {
@@ -38,6 +44,42 @@ final class AppModel {
             guard day == self.day else { return }
             Task { await self.refresh() }
         }
+    }
+
+    /// 取り消しの時間が過ぎた食事を消す。送れなければ画面に戻してエラーを出す
+    private func delete(_ id: String) async -> Bool {
+        guard let client else { return false }
+        let background = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(background) }
+        do {
+            try await client.deleteMeal(id: id)
+            statsCache = [:]
+            dataVersion += 1
+            await refresh()
+            return true
+        } catch {
+            errorMessage = "消せませんでした: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func visible(_ meals: [MealDTO]) -> [MealDTO] { meals.filter { !deletion.hidden.contains($0.id) } }
+
+    /// ほかの日にも効く変更のあと。日ごとのキャッシュを捨てて、表示中の日を取り直す
+    func reloadAll() async {
+        cache.removeAll()
+        statsCache = [:]
+        dataVersion += 1
+        await refresh()
+    }
+
+    func cachedStats(from: String, to: String) -> StatsDTO? {
+        guard let entry = statsCache["\(from)|\(to)"], Date.now.timeIntervalSince(entry.at) < 600 else { return nil }
+        return entry.stats
+    }
+
+    func cache(_ stats: StatsDTO, from: String, to: String) {
+        statsCache["\(from)|\(to)"] = (stats, .now)
     }
 
     var client: APIClient? { credentials.map(APIClient.init) }
@@ -67,6 +109,8 @@ final class AppModel {
         PhotoCache.shared.removeAll()
         model = nil
         fetchedAt = nil
+        statsCache = [:]
+        dataVersion += 1
     }
 
     func show(day newDay: String) {

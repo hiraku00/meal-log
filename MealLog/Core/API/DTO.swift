@@ -9,6 +9,8 @@ struct MealsModelDTO: Decodable, Sendable {
     var body: BodyDTO
     var recentPlaces: [RecentPlaceDTO]
     var menus: [MenuDTO]
+    /// その日に効いている目標（未設定なら nil）
+    var target: TargetRow?
 }
 
 struct RecentPlaceDTO: Decodable, Hashable, Sendable {

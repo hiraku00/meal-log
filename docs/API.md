@@ -18,3 +18,8 @@
 | `GET /api/meals/status?ids=` | 解析待ちがあるときだけ。前では60秒ごと最大15回 | `MealStatusDTO` |
 | `GET /api/meals/history?mealType=&q=` | 履歴の候補（入力が止まってから1回） | `HistoryDTO`（`Core/API/FoodDTO.swift`） |
 | `GET /api/meals/foods/export?version=` | 成分表を端末に取る（確認は1日1回まで。同じ版は304） | `FoodExportDTO` |
+| `POST /api/meals/:id`（`copy`） | 確定した食事を別の時刻・食事に複製 | - |
+| `PUT /api/meals/body`・`DELETE …?day=` | 体重・体脂肪率の保存と削除 | - |
+| `GET /api/meals/targets?date=`・`PUT /api/meals/targets` | 目標の読み込みと保存 | `TargetRow`（`Core/Nutrition/Targets.swift`） |
+| `GET /api/meals/stats?from=&to=` | 推移（同じ期間は10分覚える） | `StatsDTO` |
+| `POST /api/meals/menus`・`PUT` / `DELETE /api/meals/menus/:id` | マイメニューの作成・編集・削除 | `MenuInput`（`Core/API/APIClient+Stage3.swift`） |

@@ -11,7 +11,7 @@ struct MenuSection: View {
         // いまの食事の種類に合うものを先に（同じ中では、サーバーの順＝よく使う順）
         let ordered = menus.filter { $0.mealType == mealType.rawValue } + menus.filter { $0.mealType != mealType.rawValue }
         Section("マイメニュー") {
-            if menus.isEmpty { Text("まだありません（web の「メニュー」タブで作れます）").foregroundStyle(.secondary) }
+            if menus.isEmpty { Text("まだありません").foregroundStyle(.secondary) }
             ForEach(ordered) { menu in
                 Button {
                     menuId = menu.id
@@ -26,6 +26,7 @@ struct MenuSection: View {
                 }
                 .tint(.primary)
             }
+            NavigationLink { MenuListView() } label: { Label("メニューを作る・直す", systemImage: "square.and.pencil") }
         }
     }
 }
