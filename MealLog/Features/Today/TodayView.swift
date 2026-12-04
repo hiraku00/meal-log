@@ -138,7 +138,7 @@ struct MealRow: View {
                 .frame(width: 56, height: 56)
                 .clipShape(.rect(cornerRadius: 8))
                 .task(id: photoId) {
-                    if let client = model.client { image = await PhotoCache.shared.thumbnail(id: photoId, client: client) }
+                    if let client = model.client { image = await PhotoCache.shared.thumbnail(.photo(photoId), client: client) }
                 }
                 .accessibilityHidden(true)
             }

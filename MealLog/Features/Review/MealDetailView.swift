@@ -36,12 +36,7 @@ struct MealDetailView: View {
 
     var body: some View {
         Form {
-            if !meal.photoIds.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack { ForEach(meal.photoIds, id: \.self) { MealPhoto(id: $0) } }
-                }
-                .listRowInsets(EdgeInsets())
-            }
+            photoSection
             Section {
                 LabeledContent("状態", value: meal.status.label)
                 if meal.status == .failed, !meal.error.isEmpty { Text(meal.error).foregroundStyle(.red) }
@@ -119,6 +114,65 @@ struct MealDetailView: View {
         }
     }
 
+    /// 写真の変更はその場でサーバーに反映する（保存ボタンは要らない）
+    private var photoSection: some View {
+        Section {
+            if !meal.photoIds.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(meal.photoIds, id: \.self) { photoId in
+                            VStack {
+                                MealPhoto(id: photoId)
+                                if !waiting {
+                                    OnePhotoMenu(done: { jpeg in changePhotos { try await $0.putPhoto(mealId: meal.id, jpeg: jpeg, replacing: photoId) } },
+                                                 extra: photoActions(photoId)) {
+                                        Text("差し替え・消す")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listRowInsets(EdgeInsets())
+            }
+            if !waiting && meal.photoIds.count < CaptureModel.maxPhotos {
+                OnePhotoMenu(done: { jpeg in changePhotos { try await $0.putPhoto(mealId: meal.id, jpeg: jpeg, replacing: nil) } }) {
+                    Label("写真を足す", systemImage: "plus")
+                }
+            }
+        } footer: {
+            if !waiting { Text("差し替えたり消したりした写真は、元に戻せません。") }
+        }
+    }
+
+    private func photoActions(_ photoId: String) -> [(title: String, role: ButtonRole?, action: () -> Void)] {
+        var actions: [(title: String, role: ButtonRole?, action: () -> Void)] = [
+            ("この写真を消す", .destructive, { changePhotos { try await $0.deletePhoto(mealId: meal.id, photoId: photoId) } })
+        ]
+        if meal.photoIds.count > 1 {
+            actions.append(("この1枚だけ残す", .destructive, { changePhotos { try await $0.keepOnlyPhoto(mealId: meal.id, photoId: photoId) } }))
+        }
+        return actions
+    }
+
+    /// 画面を閉じずに取り直す（直しかけの品目は残る）
+    private func changePhotos(_ work: @escaping @Sendable (APIClient) async throws -> Void) {
+        guard let client = model.client, !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await work(client)
+                saved.toggle()
+                await model.refresh()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     private var itemSection: some View {
         Section("品目") {
             ForEach(items) { item in
@@ -178,7 +232,7 @@ struct MealDetailView: View {
             defer { busy = false }
             do {
                 try await work(client)
-                saved = true
+                saved.toggle()
                 after()
                 dismiss()
                 await model.refresh()
@@ -203,7 +257,7 @@ struct MealPhoto: View {
         }
         .frame(width: 260, height: 260)
         .task {
-            if let data = try? await model.client?.photo(id: id) { image = UIImage(data: data) }
+            if let client = model.client, let data = await PhotoCache.shared.data(.photo(id), client: client) { image = UIImage(data: data) }
         }
     }
 }

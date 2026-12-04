@@ -29,7 +29,11 @@ struct HistoryItemDTO: Decodable, Identifiable, Sendable {
     var grams: Double
     var per100: [String: Double]
     var count: Int
+    var imageId: String?
+    var photoId: String?
     var id: String { itemId }
+    /// 差し替えた画像が先、無ければ最初の写真
+    var picture: Picture? { imageId.map(Picture.item) ?? photoId.map(Picture.photo) }
 }
 
 struct HistoryDTO: Decodable, Sendable {

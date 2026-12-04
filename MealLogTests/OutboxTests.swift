@@ -215,4 +215,15 @@ struct OutboxTests {
         #expect(watch.ids(now: start) == ["b"])
         #expect(watch.ids(now: start.addingTimeInterval(AnalysisWatch.lifetime)).isEmpty)
     }
+
+    @Test func aChosenItemImageComesBeforeTheFirstPhoto() throws {
+        func picture(_ extra: String) throws -> Picture? {
+            let json = #"{"itemId":"i","name":"テスト飲料","grams":2,"per100":{},"count":1\#(extra)}"#
+            return try JSONDecoder().decode(HistoryItemDTO.self, from: Data(json.utf8)).picture
+        }
+        #expect(try picture("") == nil)
+        #expect(try picture(#","photoId":"p""#) == .photo("p"))
+        #expect(try picture(#","photoId":"p","imageId":"m""#) == .item("m"))
+        #expect(Picture.item("m").path == "api/meals/item-images/m")
+    }
 }

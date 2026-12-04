@@ -131,7 +131,42 @@ struct APIClient: Sendable {
         return decoded.meals
     }
 
-    func photo(id: String) async throws -> Data {
-        try await send(request(path: "api/meals/photos/\(id)")).0
+    func picture(_ picture: Picture) async throws -> Data {
+        try await send(request(path: picture.path)).0
+    }
+
+    private func upload(_ method: String, _ path: String, form: Multipart) async throws {
+        var form = form
+        var request = request(path: path)
+        request.httpMethod = method
+        request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.finish()
+        _ = try await send(request)
+    }
+
+    /// 記録した食事に写真を足すか、replacing の写真と差し替える
+    func putPhoto(mealId: String, jpeg: Data, replacing: String?) async throws {
+        var form = Multipart()
+        if let replacing { form.field("replacePhotoId", replacing) }
+        form.jpeg("photo", filename: "photo.jpg", jpeg)
+        try await upload("POST", "api/meals/\(mealId)/photos", form: form)
+    }
+
+    func deletePhoto(mealId: String, photoId: String) async throws {
+        var request = request(path: "api/meals/\(mealId)/photos", query: [URLQueryItem(name: "photoId", value: photoId)])
+        request.httpMethod = "DELETE"
+        _ = try await send(request)
+    }
+
+    func keepOnlyPhoto(mealId: String, photoId: String) async throws {
+        try await json("POST", "api/meals/\(mealId)", body: try JSONSerialization.data(withJSONObject: ["action": "keep_photo", "photoId": photoId]))
+    }
+
+    /// 品目の代表の画像を差し替える（過去の食事の写真は変わらない）
+    func putItemImage(name: String, jpeg: Data) async throws {
+        var form = Multipart()
+        form.field("name", name)
+        form.jpeg("photo", filename: "item.jpg", jpeg)
+        try await upload("PUT", "api/meals/item-images", form: form)
     }
 }
