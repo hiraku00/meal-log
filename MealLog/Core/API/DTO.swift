@@ -70,6 +70,18 @@ struct MealItemDTO: Decodable, Identifiable, Sendable {
     var id: String
     var name: String
     var grams: Double
+    var nameTh: String?
+    var source: String?
+    var confidence: Double?
+    var portionNote: String?
+    var per100: [String: Double]?
+    var hasExtra: Bool?
+    var ingredients: JSONValue?
+    var detail: JSONValue?
+}
+
+struct MealNotesDTO: Decodable, Sendable {
+    var questions: [String]?
 }
 
 struct MealDTO: Decodable, Identifiable, Sendable {
@@ -85,6 +97,9 @@ struct MealDTO: Decodable, Identifiable, Sendable {
     var items: [MealItemDTO]
     /// キーは dashboard の NutrientKey（kcal・protein・fat・carbs …）
     var totals: [String: Double]
+    var placeKind: String?
+    var placeUrl: String?
+    var notes: MealNotesDTO?
 
     var kcal: Double { totals["kcal"] ?? 0 }
 }

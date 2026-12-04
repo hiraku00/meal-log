@@ -39,5 +39,6 @@ enum BackgroundRefresh {
         UserDefaults.standard.set(Date.now, forKey: lastRunKey)
         schedule()
         await model.outbox.resume()
+        await model.checkAnalysis(notify: true)
     }
 }

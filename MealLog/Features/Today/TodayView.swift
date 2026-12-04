@@ -58,6 +58,15 @@ struct TodayView: View {
                 }
             }
             .sheet(isPresented: $pickingDay) { DayPicker() }
+            .navigationDestination(for: String.self) { target in
+                if target == "inbox" {
+                    InboxView()
+                } else if let meal = model.model.flatMap({ ($0.meals + $0.inbox).first { $0.id == target } }) {
+                    MealDetailView(meal: meal).id(meal.status)
+                } else {
+                    ContentUnavailableView("この食事は見つかりません", systemImage: "questionmark")
+                }
+            }
             .refreshable {
                 model.outbox.flush(ignoringDelay: true)
                 await model.refresh()
@@ -68,7 +77,9 @@ struct TodayView: View {
 
     private func mealSection(_ type: MealType, _ meals: [MealDTO]) -> some View {
         Section {
-            ForEach(meals) { MealRow(meal: $0) }
+            ForEach(meals) { meal in
+                NavigationLink(value: meal.id) { MealRow(meal: meal) }
+            }
             Button("\(type.label)を記録", systemImage: "plus.circle.fill") { choosing = type }
                 .confirmationDialog("\(type.label)の記録", isPresented: Binding(get: { choosing == type }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
                     ForEach(RecordMethod.allCases, id: \.self) { method in
@@ -99,7 +110,9 @@ struct TodayView: View {
                 }
             }
             if !data.inbox.isEmpty {
-                Label("確認・解析待ち \(data.inbox.count)件", systemImage: "tray")
+                NavigationLink(value: "inbox") {
+                    Label("確認・解析待ち \(data.inbox.count)件", systemImage: "tray")
+                }
             }
         }
     }

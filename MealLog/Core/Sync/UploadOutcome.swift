@@ -3,7 +3,8 @@ import Foundation
 /// 送信の結果をどう扱うか（DESIGN §7.1）
 enum UploadOutcome: Equatable {
     /// 201、または同じ記録が既にある 200
-    case sent(day: String)
+    /// pendingId は、解析を待つ食事（写真の記録）の id
+    case sent(day: String, pendingId: String? = nil)
     /// 送り直しても直らない
     case rejected(String)
     /// 接続情報の問題。全部止める
@@ -18,8 +19,9 @@ enum UploadOutcome: Equatable {
         let message = json?["error"] as? String
         switch status {
         case 200, 201:
-            guard json?["id"] is String, let day = json?["day"] as? String else { return .retry("応答を読めませんでした") }
-            return .sent(day: day)
+            guard let id = json?["id"] as? String, let day = json?["day"] as? String else { return .retry("応答を読めませんでした") }
+            let state = json?["status"] as? String
+            return .sent(day: day, pendingId: state == "pending" || state == "analyzing" ? id : nil)
         case 401, 403: return .unauthorized
         case 400, 413, 415: return .rejected(message ?? "送れない内容です（\(status)）")
         default: return .retry(message ?? "サーバーのエラー（\(status)）")

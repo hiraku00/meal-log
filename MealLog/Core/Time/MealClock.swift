@@ -53,9 +53,12 @@ enum MealClock {
     }
 
     /// "2026-01-01T05:10:00.000Z" → "12:10"
+    static func parse(_ iso: String) -> Date? {
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(iso)) ?? (try? Date.ISO8601FormatStyle().parse(iso))
+    }
+
     static func timeLabel(_ iso: String) -> String {
-        let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        guard let date = (try? withFraction.parse(iso)) ?? (try? Date.ISO8601FormatStyle().parse(iso)) else { return "" }
+        guard let date = parse(iso) else { return "" }
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
     }
