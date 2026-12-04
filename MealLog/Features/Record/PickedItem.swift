@@ -1,0 +1,39 @@
+import Foundation
+
+/// マイメニュー・履歴・検索で選んだ1品。量（g）だけを直す。栄養はサーバーが読み直して計算する。
+struct PickedItem: Identifiable, Sendable {
+    enum Source: Hashable, Sendable {
+        case food(code: String)
+        case past(itemId: String)
+    }
+
+    let id = UUID()
+    var source: Source
+    var name: String
+    var grams: Double
+    var per100: [String: Double]
+    var unit: FoodUnit?
+
+    func value(_ key: String) -> Double { (per100[key] ?? 0) * grams / 100 }
+
+    /// ±ボタン1回分
+    var step: Double { unit?.grams ?? 10 }
+
+    mutating func adjust(by delta: Double) {
+        grams = min(5000, max(unit.map { $0.grams / 2 } ?? 1, ((grams + delta) * 10).rounded() / 10))
+    }
+
+    /// POST /api/meals の menuItems / pickedItems（dashboard の web と同じ形）
+    static func json(_ items: [PickedItem], menu: Bool) -> String {
+        let list: [[String: Any]] = items.map { item in
+            switch item.source {
+            case .past(let itemId): ["kind": "past", "itemId": itemId, "grams": item.grams]
+            case .food(let code):
+                menu ? ["foodCode": code, "label": item.name, "grams": item.grams]
+                     : ["kind": "food", "foodCode": code, "label": item.name, "grams": item.grams]
+            }
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: list, options: .sortedKeys)) ?? Data("[]".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+}

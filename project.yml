@@ -18,7 +18,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.hiraku.MealLog
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "10"
+        CURRENT_PROJECT_VERSION: "11"
     info:
       path: MealLog/Info.plist
       properties:
@@ -27,6 +27,11 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: 食事の写真を撮るために使います。
+        NSPhotoLibraryAddUsageDescription: 撮った食事の写真を写真ライブラリにも保存します（設定で止められます）。
+        NSPhotoLibraryUsageDescription: 撮影時刻が入っていない画像の日時を、写真アプリから読むために使います。
+        BGTaskSchedulerPermittedIdentifiers: [com.hiraku.MealLog.refresh]
+        UIBackgroundModes: [fetch]
   MealLogTests:
     type: bundle.unit-test
     platform: iOS

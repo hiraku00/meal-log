@@ -72,6 +72,36 @@ struct APIClient: Sendable {
         return DayResponse(model: model, data: data, apiVersion: http.value(forHTTPHeaderField: "X-Meal-Api").flatMap(Int.init))
     }
 
+    func history(mealType: String, term: String) async throws -> [HistoryItemDTO] {
+        let query = [URLQueryItem(name: "mealType", value: mealType), URLQueryItem(name: "q", value: String(term.prefix(40)))]
+        let (data, _) = try await send(request(path: "api/meals/history", query: query))
+        guard let decoded = try? JSONDecoder().decode(HistoryDTO.self, from: data) else { throw APIError.invalidResponse }
+        return decoded.items
+    }
+
+    /// 手元の版と同じなら nil（304）
+    func foodsExport(version: String?) async throws -> Data? {
+        let query = version.map { [URLQueryItem(name: "version", value: $0)] } ?? []
+        var request = request(path: "api/meals/foods/export", query: query)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await Self.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode == 304 { return nil }
+        try Self.check(status: http.statusCode, data: data)
+        return data
+    }
+
+    /// 地図リンク（か、リンクを含む共有の文）から店名を読む。保存はしない
+    func placeLink(text: String) async throws -> PlaceLinkDTO {
+        var request = request(path: "api/meals/place-link")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": String(text.prefix(2000))])
+        let (data, _) = try await send(request)
+        guard let decoded = try? JSONDecoder().decode(PlaceLinkDTO.self, from: data) else { throw APIError.invalidResponse }
+        return decoded
+    }
+
     func photo(id: String) async throws -> Data {
         try await send(request(path: "api/meals/photos/\(id)")).0
     }
