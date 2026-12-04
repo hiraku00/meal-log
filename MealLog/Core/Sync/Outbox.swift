@@ -10,7 +10,7 @@ final class Outbox {
     /// 接続情報が断られた。直すまで送らない
     private(set) var isBlocked = false
     /// 送れた日（画面が取り直す）
-    var onSent: (String) -> Void = { _ in }
+    var onSent: (_ day: String, _ pendingId: String?) -> Void = { _, _ in }
 
     @ObservationIgnored private let context: ModelContext
     @ObservationIgnored private let files: OutboxFiles
@@ -111,11 +111,11 @@ final class Outbox {
     func finish(_ id: UUID, _ outcome: UploadOutcome) {
         guard let item = items.first(where: { $0.clientRequestId == id }) else { return }
         switch outcome {
-        case .sent(let day):
+        case .sent(let day, let pendingId):
             context.delete(item)
             commit()
             files.remove(id)
-            onSent(day)
+            onSent(day, pendingId)
             return
         case .rejected(let message):
             item.stateValue = .failed

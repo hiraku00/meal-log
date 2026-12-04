@@ -36,7 +36,7 @@ struct OutboxTests {
         #expect(sent.requests.count == 1)
         #expect(sent.requests[0].0.httpMethod == "POST")
         var days: [String] = []
-        outbox.onSent = { days.append($0) }
+        outbox.onSent = { day, _ in days.append(day) }
         outbox.finish(id, .sent(day: "2026-01-01"))
         #expect(outbox.items.isEmpty)
         #expect(days == ["2026-01-01"])
@@ -81,8 +81,8 @@ struct OutboxTests {
             .classify(status: status, body: Data(body.utf8), redirected: redirected, error: error)
         }
         let saved = #"{"id":"a","day":"2026-01-01","status":"pending"}"#
-        #expect(outcome(201, saved) == .sent(day: "2026-01-01"))
-        #expect(outcome(200, saved) == .sent(day: "2026-01-01"))
+        #expect(outcome(201, saved) == .sent(day: "2026-01-01", pendingId: "a"))
+        #expect(outcome(200, #"{"id":"a","day":"2026-01-01","status":"confirmed"}"#) == .sent(day: "2026-01-01"))
         #expect(outcome(200, "<html>login</html>") == .retry("応答を読めませんでした"))
         #expect(outcome(200, saved, redirected: true) == .unauthorized)
         #expect(outcome(403, "") == .unauthorized)
@@ -186,5 +186,33 @@ struct OutboxTests {
         let request = RecordRequest(method: .menu, mealType: .dinner, day: "2026-01-01")
         #expect(MealClock.iso(request.initialDate(now: now)) == "2026-01-01T19:00:00+07:00")
         #expect(RecordRequest(method: .menu, mealType: .dinner, day: "2026-01-05").initialDate(now: now) == now)
+    }
+
+    @Test func savingKeepsTheFieldsTheAppDoesNotEdit() throws {
+        let json = #"{"id":"i","name":"テスト料理","grams":100,"source":"estimate","confidence":0.5,"per100":{"kcal":150},"hasExtra":false,"ingredients":[{"label":"a","grams":100,"foodCode":null}],"detail":{"eatenRatio":0.5,"flags":["x"]}}"#
+        var item = EditItem(try JSONDecoder().decode(MealItemDTO.self, from: Data(json.utf8)))
+        item.setGrams(100)
+        #expect(item.source == "estimate")
+        item.setGrams(50)
+        #expect(item.source == "manual")
+        #expect(item.value("kcal") == 75)
+        let update = MealUpdate(confirm: true, eatenAt: .now, mealType: .dinner, placeKind: .home, placeName: "x", placeUrl: "y", items: [item])
+        #expect(update.placeName.isEmpty && update.placeUrl.isEmpty)
+        let sent = String(decoding: try JSONEncoder().encode(update), as: UTF8.self)
+        #expect(sent.contains(#""eatenRatio":0.5"#))
+        #expect(sent.contains(#""extraUnknown":true"#))
+        #expect(sent.contains(#""foodCode":null"#))
+    }
+
+    @Test func finishedAnalysesAreCountedAndForgotten() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let watch = AnalysisWatch(defaults: defaults)
+        let start = Date(timeIntervalSince1970: 0)
+        watch.add(["a", "b", "c"], now: start)
+        let asked = watch.ids(now: start)
+        let result = watch.settle(asked: asked, statuses: [MealStatusDTO(id: "a", status: .ready), MealStatusDTO(id: "b", status: .analyzing)])
+        #expect(result == (1, true))
+        #expect(watch.ids(now: start) == ["b"])
+        #expect(watch.ids(now: start.addingTimeInterval(AnalysisWatch.lifetime)).isEmpty)
     }
 }

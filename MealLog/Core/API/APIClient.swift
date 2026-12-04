@@ -102,6 +102,35 @@ struct APIClient: Sendable {
         return decoded
     }
 
+    private func json(_ method: String, _ path: String, body: Data? = nil) async throws {
+        var request = request(path: path)
+        request.httpMethod = method
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        _ = try await send(request)
+    }
+
+    func update(id: String, _ update: MealUpdate) async throws {
+        try await json("PUT", "api/meals/\(id)", body: try JSONEncoder().encode(update))
+    }
+
+    func reanalyze(id: String, note: String) async throws {
+        try await json("POST", "api/meals/\(id)", body: try JSONSerialization.data(withJSONObject: ["action": "reanalyze", "note": note]))
+    }
+
+    func deleteMeal(id: String) async throws {
+        try await json("DELETE", "api/meals/\(id)")
+    }
+
+    func statuses(ids: [String]) async throws -> [MealStatusDTO] {
+        struct Response: Decodable { var meals: [MealStatusDTO] }
+        let (data, _) = try await send(request(path: "api/meals/status", query: [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]))
+        guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else { throw APIError.invalidResponse }
+        return decoded.meals
+    }
+
     func photo(id: String) async throws -> Data {
         try await send(request(path: "api/meals/photos/\(id)")).0
     }

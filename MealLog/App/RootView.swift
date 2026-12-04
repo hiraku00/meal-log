@@ -17,12 +17,17 @@ struct RootView: View {
             }
         }
         .onChange(of: phase, initial: true) { _, newPhase in
-            if newPhase == .background { BackgroundRefresh.schedule() }
+            if newPhase == .background {
+                model.stopPolling()
+                BackgroundRefresh.schedule()
+            }
             guard newPhase == .active else { return }
             model.importConnectionFile()
             Task {
                 await model.outbox.resume()
-                await model.refreshIfStale()
+                // 閉じているあいだに終わった解析があれば取り直す
+                if await model.checkAnalysis(notify: false) { await model.refresh() } else { await model.refreshIfStale() }
+                model.startPolling()
             }
         }
     }

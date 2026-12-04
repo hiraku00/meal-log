@@ -62,12 +62,7 @@ struct RecordSheet: View {
     @State private var mealType = MealClock.defaultMealType(at: .now)
     @State private var chosenType: MealType?
     @State private var chosenKind: PlaceKind?
-    @State private var place: RecentPlaceDTO?
-    @State private var newPlace = ""
-    @State private var placeURL = ""
-    /// リンクから入れた店名。手で直した名前は上書きしない
-    @State private var autoName = ""
-    @State private var linkNote: String?
+    @State private var place = PlaceValue(kind: .home)
     @State private var note = ""
     @State private var sent = false
 
@@ -76,7 +71,7 @@ struct RecordSheet: View {
     private var method: RecordMethod { request.method }
 
     private var cannotSend: Bool {
-        if sent || (kind == .out && !placeURL.isEmpty && PlaceURL.extract(placeURL) == nil) { return true }
+        if sent || (kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil) { return true }
         if method.usesItems { return items.isEmpty || items.contains { !($0.grams > 0 && $0.grams <= 5000) } }
         return capture.photos.isEmpty
     }
@@ -116,7 +111,7 @@ struct RecordSheet: View {
                         ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    if kind == .out { placeFields }
+                    if kind == .out { PlaceFields(value: $place) }
                     TextField("メモ（任意）例: 半分残した", text: $note)
                 }
             }
@@ -161,60 +156,6 @@ struct RecordSheet: View {
         .interactiveDismissDisabled(!capture.photos.isEmpty || !items.isEmpty)
     }
 
-    @ViewBuilder private var placeFields: some View {
-        let places = model.model?.recentPlaces ?? []
-        if !places.isEmpty {
-            ScrollView(.horizontal) {
-                HStack {
-                    ForEach(places, id: \.self) { candidate in
-                        Button(candidate.name) {
-                            place = place == candidate ? nil : candidate
-                            newPlace = ""
-                            placeURL = place?.url ?? ""
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(place == candidate ? Color.accentColor : Color.secondary)
-                    }
-                }
-            }
-        }
-        TextField("新しい店の名前", text: $newPlace)
-            .onChange(of: newPlace) { _, text in if !text.isEmpty { place = nil } }
-        HStack {
-            TextField("地図の URL（任意）", text: $placeURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            PasteButton(payloadType: String.self) { texts in placeURL = texts.first ?? "" }
-                .labelStyle(.iconOnly)
-        }
-        .task(id: placeURL) { await readLink() }
-        if let linkNote { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
-        if !placeURL.isEmpty && PlaceURL.extract(placeURL) == nil {
-            Text("http(s) で始まる500字までの URL を入れてください").font(.caption).foregroundStyle(.red)
-        }
-    }
-
-    /// 入力が止まってから1回だけ読む。最近の店を選んだときは読まない
-    private func readLink() async {
-        linkNote = nil
-        guard place == nil, PlaceURL.extract(placeURL) != nil, let client = model.client else { return }
-        do {
-            try await Task.sleep(for: .milliseconds(700))
-            linkNote = "店名を読み取り中…"
-            let result = try await client.placeLink(text: placeURL)
-            if let name = result.name, newPlace.isEmpty || newPlace == autoName {
-                autoName = name
-                newPlace = name
-                linkNote = "リンクから店名を入れました"
-            } else {
-                linkNote = result.name == nil ? "店名は読み取れませんでした。入力してください" : nil
-            }
-        } catch {
-            if !Task.isCancelled { linkNote = "リンクを読めませんでした（店名は手で入れられます）" }
-        }
-    }
-
     /// 写真に撮影時刻があれば、それを食べた時刻にする
     private func useTakenAt() {
         if let date = capture.photos.compactMap(\.output.takenAt).min(), date <= .now.addingTimeInterval(60) { eatenAt = date }
@@ -224,7 +165,7 @@ struct RecordSheet: View {
         let photos = capture.photos
         let meal = OutboxMeal(
             eatenAt: eatenAt, mealType: type, placeKind: kind,
-            placeName: place?.name ?? newPlace, placeURL: PlaceURL.extract(placeURL) ?? "",
+            placeName: place.name, placeURL: PlaceURL.extract(place.url) ?? "",
             note: note, photoCount: photos.count,
             photoTakenAt: photos.map { $0.output.takenAt.map(MealClock.iso) ?? "" })
         if method.usesItems {

@@ -15,6 +15,9 @@ final class AppModel {
     private(set) var serverAPIVersion: Int?
 
     let outbox: Outbox
+    let watch = AnalysisWatch()
+    /// 前に来ているあいだの状態確認は、1回につき最大15分
+    private var polling: Task<Void, Never>?
     private let store = CredentialStore()
     private let cache = DayCache()
 
@@ -25,8 +28,14 @@ final class AppModel {
         credentials = store.load()
         showCached()
         outbox.start { [store] in store.load() }
-        outbox.onSent = { [weak self] day in
-            guard let self, day == self.day else { return }
+        outbox.onSent = { [weak self] day, pendingId in
+            guard let self else { return }
+            if let pendingId {
+                watch.add([pendingId])
+                AnalysisWatch.requestPermission()
+                startPolling()
+            }
+            guard day == self.day else { return }
             Task { await self.refresh() }
         }
     }
@@ -94,10 +103,41 @@ final class AppModel {
             model = response.model
             fetchedAt = .now
             errorMessage = nil
+            watch.add(response.model.inbox.filter { $0.status == .pending || $0.status == .analyzing }.map(\.id))
+            startPolling()
         } catch is CancellationError {
         } catch {
             guard target == day else { return }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// 解析待ちがあるときだけ、60秒ごとに最大15回
+    func startPolling() {
+        guard polling == nil, !watch.ids().isEmpty else { return }
+        polling = Task { [weak self] in
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .seconds(60))
+                if Task.isCancelled { return }
+                guard let self, !self.watch.ids().isEmpty else { break }
+                if await self.checkAnalysis(notify: false) { await self.refresh() }
+            }
+            self?.polling = nil
+        }
+    }
+
+    func stopPolling() {
+        polling?.cancel()
+        polling = nil
+    }
+
+    /// 状態を1回聞く。変わったら true
+    @discardableResult
+    func checkAnalysis(notify: Bool) async -> Bool {
+        let ids = watch.ids()
+        guard !ids.isEmpty, let client, let statuses = try? await client.statuses(ids: ids) else { return false }
+        let result = watch.settle(asked: ids, statuses: statuses)
+        if notify, result.finished > 0 { await AnalysisWatch.notify(finished: result.finished) }
+        return result.changed
     }
 }
