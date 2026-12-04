@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 
 /// 画面が共有する状態。通信は人の操作か、前に来たときだけ（ポーリングしない。DESIGN §7.3）。
 @MainActor @Observable
@@ -13,12 +14,21 @@ final class AppModel {
     private(set) var lastSuccessAt: Date?
     private(set) var serverAPIVersion: Int?
 
+    let outbox: Outbox
     private let store = CredentialStore()
     private let cache = DayCache()
 
     init() {
+        // 送信待ちは消してはいけないデータ。開けないときに作り直したりしない
+        let container = try! ModelContainer(for: OutboxMeal.self)
+        outbox = Outbox(container: container)
         credentials = store.load()
         showCached()
+        outbox.start { [store] in store.load() }
+        outbox.onSent = { [weak self] day in
+            guard let self, day == self.day else { return }
+            Task { await self.refresh() }
+        }
     }
 
     var client: APIClient? { credentials.map(APIClient.init) }
@@ -39,6 +49,7 @@ final class AppModel {
         credentials = new
         errorMessage = nil
         fetchedAt = nil
+        outbox.unblock()
         Task { await refresh() }
     }
 

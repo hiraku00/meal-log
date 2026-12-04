@@ -2,31 +2,44 @@ import SwiftUI
 
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @State private var recording: RecordRequest?
+    /// 記録の方法を選ぶ対象の食事
+    @State private var choosing: MealType?
+    @State private var pickingDay = false
+
+    private var waiting: [OutboxMeal] {
+        model.outbox.items.filter { MealClock.day(of: $0.eatenAt) == model.day }
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                if model.outbox.isBlocked {
+                    Section { Label("接続できません（設定の接続を確認してください）", systemImage: "key.slash").foregroundStyle(.red) }
+                }
                 if let message = model.errorMessage {
                     Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 }
                 if model.needsAppUpdate {
                     Section { Label("アプリの更新が必要です", systemImage: "arrow.down.circle") }
                 }
+                if !waiting.isEmpty {
+                    Section("送信待ち") {
+                        ForEach(waiting) { OutboxRow(item: $0) }
+                    }
+                }
+                let elsewhere = model.outbox.items.count - waiting.count
+                if elsewhere > 0 {
+                    Section { Label("ほかの日の送信待ち \(elsewhere)件（設定で確認）", systemImage: "clock.arrow.circlepath") }
+                }
                 if let data = model.model {
                     summary(data)
-                    if data.meals.isEmpty {
-                        ContentUnavailableView("まだ記録がありません", systemImage: "fork.knife")
-                    }
-                    ForEach(MealType.allCases, id: \.self) { type in
-                        let meals = data.meals.filter { $0.mealType == type }
-                        if !meals.isEmpty {
-                            Section("\(type.label)　\(Int(meals.total("kcal").rounded()))kcal") {
-                                ForEach(meals) { MealRow(meal: $0) }
-                            }
-                        }
-                    }
                 } else if model.isLoading {
                     ProgressView().frame(maxWidth: .infinity)
+                }
+                // 記録が無くても、4つの枠は常に出す
+                ForEach([MealType.breakfast, .lunch, .dinner, .snack], id: \.self) { type in
+                    mealSection(type, model.model?.meals.filter { $0.mealType == type } ?? [])
                 }
             }
             .navigationTitle(MealClock.title(of: model.day))
@@ -39,11 +52,31 @@ struct TodayView: View {
                     if model.day != MealClock.day(of: .now) {
                         Button("今日") { model.show(day: MealClock.day(of: .now)) }
                     }
+                    Button("カレンダー", systemImage: "calendar") { pickingDay = true }
                     Button("次の日", systemImage: "chevron.right") { model.show(day: MealClock.shift(model.day, by: 1)) }
                         .disabled(model.day >= MealClock.day(of: .now))
                 }
             }
-            .refreshable { await model.refresh() }
+            .sheet(isPresented: $pickingDay) { DayPicker() }
+            .refreshable {
+                model.outbox.flush(ignoringDelay: true)
+                await model.refresh()
+            }
+            .fullScreenCover(item: $recording) { RecordSheet(request: $0) }
+        }
+    }
+
+    private func mealSection(_ type: MealType, _ meals: [MealDTO]) -> some View {
+        Section {
+            ForEach(meals) { MealRow(meal: $0) }
+            Button("\(type.label)を記録", systemImage: "plus.circle.fill") { choosing = type }
+                .confirmationDialog("\(type.label)の記録", isPresented: Binding(get: { choosing == type }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
+                    ForEach(RecordMethod.allCases, id: \.self) { method in
+                        Button(method.label) { recording = RecordRequest(method: method, mealType: type, day: model.day) }
+                    }
+                }
+        } header: {
+            Text(meals.isEmpty ? type.label : "\(type.label)　\(Int(meals.total("kcal").rounded()))kcal")
         }
     }
 
@@ -111,5 +144,66 @@ struct MealRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 日を直接選ぶ
+struct DayPicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        DatePicker("日", selection: Binding(
+            get: { MealClock.date(of: model.day) ?? .now },
+            set: {
+                model.show(day: MealClock.day(of: $0))
+                dismiss()
+            }), in: ...Date.now, displayedComponents: .date)
+            .datePickerStyle(.graphical)
+            .environment(\.calendar, MealClock.calendar)
+            .environment(\.timeZone, MealClock.timeZone)
+            .environment(\.locale, Locale(identifier: "ja_JP"))
+            .padding()
+            .presentationDetents([.medium])
+    }
+}
+
+struct OutboxRow: View {
+    @Environment(AppModel.self) private var model
+    let item: OutboxMeal
+    @State private var confirming = false
+
+    private var status: String {
+        switch item.stateValue {
+        case .uploading: "送信中…"
+        case .queued: item.lastError.isEmpty ? "送信待ち" : "送信待ち（\(item.lastError)）"
+        case .failed: "送れませんでした: \(item.lastError)"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let file = model.outbox.thumbnailFile(item), let image = UIImage(contentsOfFile: file.path()) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: 56, height: 56)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(MealType(rawValue: item.mealType)?.label ?? "")　\(item.eatenAt.formatted(date: .numeric, time: .shortened))")
+                Text(status).font(.caption).foregroundStyle(item.stateValue == .failed ? Color.red : Color.secondary)
+            }
+            Spacer()
+            if item.stateValue != .uploading {
+                Menu("操作", systemImage: "ellipsis.circle") {
+                    Button("いま送る", systemImage: "arrow.up.circle") { model.outbox.retry(item) }
+                    Button("消す", systemImage: "trash", role: .destructive) { confirming = true }
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+        .confirmationDialog("送っていない記録と写真を消します。元に戻せません。", isPresented: $confirming, titleVisibility: .visible) {
+            Button("消す", role: .destructive) { model.outbox.discard(item) }
+        }
     }
 }

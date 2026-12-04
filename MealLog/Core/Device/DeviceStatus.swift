@@ -24,10 +24,33 @@ struct RebuildStatus: Decodable {
     var lastRebuildResult: String?
     var rebuildIntervalDays: Int?
 
+    /// 次に再ビルドを試みる日時（前の成功から間隔の日数後）
+    var nextRunAt: Date? {
+        guard let lastRebuildSuccessAt, let rebuildIntervalDays else { return nil }
+        return lastRebuildSuccessAt.addingTimeInterval(Double(rebuildIntervalDays) * 86400)
+    }
+
+    var resultLabel: String {
+        switch lastRebuildResult {
+        case "success": "成功"
+        case "generate_failed": "生成に失敗"
+        case "build_failed": "ビルドに失敗"
+        case "install_failed": "インストールに失敗"
+        case let other: other ?? ""
+        }
+    }
+
     static func load(directory: URL = .documentsDirectory) -> RebuildStatus? {
         guard let data = try? Data(contentsOf: directory.appending(path: "meallog_status.json")) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(RebuildStatus.self, from: data)
+    }
+}
+
+enum DeviceSchedule {
+    /// 残りの日数（切り捨て。過ぎていれば0）
+    static func days(until date: Date, now: Date = .now) -> Int {
+        max(0, Int(date.timeIntervalSince(now) / 86400))
     }
 }

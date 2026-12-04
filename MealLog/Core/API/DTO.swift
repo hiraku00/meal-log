@@ -7,6 +7,13 @@ struct MealsModelDTO: Decodable, Sendable {
     var meals: [MealDTO]
     var inbox: [MealDTO]
     var body: BodyDTO
+    var recentPlaces: [RecentPlaceDTO]
+    var menus: [MenuDTO]
+}
+
+struct RecentPlaceDTO: Decodable, Hashable, Sendable {
+    var name: String
+    var url: String
 }
 
 struct BodyDTO: Decodable, Sendable {
@@ -20,6 +27,12 @@ struct BodyLogDTO: Decodable, Sendable {
     var bodyFatPct: Double?
 }
 
+enum PlaceKind: String, CaseIterable, Sendable {
+    case home, out
+
+    var label: String { self == .home ? "家" : "外食" }
+}
+
 enum MealType: String, Decodable, CaseIterable, Sendable {
     case breakfast, lunch, dinner, snack
 
@@ -31,6 +44,9 @@ enum MealType: String, Decodable, CaseIterable, Sendable {
         case .snack: "間食"
         }
     }
+
+    /// 場所の既定（dashboard の defaultPlaceKind と同じ）
+    var defaultPlaceKind: PlaceKind { self == .lunch || self == .snack ? .out : .home }
 }
 
 enum MealStatus: String, Decodable, Sendable {

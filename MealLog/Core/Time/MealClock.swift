@@ -35,6 +35,23 @@ enum MealClock {
         return date.formatted(style)
     }
 
+    /// 食事の種類の既定（dashboard の defaultMealType と同じ境目）
+    static func defaultMealType(at date: Date) -> MealType {
+        switch calendar.component(.hour, from: date) {
+        case 5..<10: .breakfast
+        case 10..<15: .lunch
+        case 15..<17: .snack
+        default: .dinner
+        }
+    }
+
+    /// タイのオフセット付きの ISO 8601（送るときの eatenAt）
+    static func iso(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = timeZone
+        return formatter.string(from: date)
+    }
+
     /// "2026-01-01T05:10:00.000Z" → "12:10"
     static func timeLabel(_ iso: String) -> String {
         let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)

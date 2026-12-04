@@ -17,9 +17,13 @@ struct RootView: View {
             }
         }
         .onChange(of: phase, initial: true) { _, newPhase in
+            if newPhase == .background { BackgroundRefresh.schedule() }
             guard newPhase == .active else { return }
             model.importConnectionFile()
-            Task { await model.refreshIfStale() }
+            Task {
+                await model.outbox.resume()
+                await model.refreshIfStale()
+            }
         }
     }
 }
