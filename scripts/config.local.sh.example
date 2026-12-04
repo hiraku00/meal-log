@@ -1,0 +1,4 @@
+# config.local.sh に写して、自分の値を入れる（config.local.sh はコミットしない）。
+DEVICE_ID=""         # xcrun devicectl list devices
+DEVELOPMENT_TEAM=""  # Xcode の Signing & Capabilities に出るチームID
+BASE_URL=""          # 例: https://example.example.workers.dev

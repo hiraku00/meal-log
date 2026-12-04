@@ -50,3 +50,4 @@ meallog_connection.json
 *.pem
 *.key
 .claude/
+MealLog/Info.plist

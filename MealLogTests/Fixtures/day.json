@@ -1,0 +1,7 @@
+{"today":"2026-01-02","day":"2026-01-01","recentPlaces":[],"menus":[],"customFoods":[],"target":null,
+ "body":{"today":null,"latest":{"day":"2025-12-31","weightKg":60,"bodyFatPct":null}},
+ "inbox":[],
+ "meals":[
+  {"id":"00000000-0000-0000-0000-000000000001","eatenAt":"2026-01-01T05:10:00.000Z","day":"2026-01-01","mealType":"lunch","placeKind":"out","placeName":"テスト食堂","placeUrl":"","status":"confirmed","error":"","note":"","photoIds":[],"items":[{"id":"i1","name":"テスト料理","nameTh":"","grams":100,"source":"manual","confidence":null,"portionNote":"","per100":{"kcal":150},"hasExtra":false,"ingredients":[],"detail":{}}],"totals":{"kcal":150,"protein":6,"fat":2,"carbs":20},"notes":{}},
+  {"id":"00000000-0000-0000-0000-000000000002","eatenAt":"2026-01-01T12:00:00.000Z","day":"2026-01-01","mealType":"dinner","placeKind":"home","placeName":"","placeUrl":"","status":"pending","error":"","note":"","photoIds":[],"items":[],"totals":{"kcal":999},"notes":{}}
+ ]}

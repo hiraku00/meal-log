@@ -12,6 +12,8 @@ dashboard の食事記録（`/meals`）を、iPhone のネイティブアプリ�
 | --- | --- | --- |
 | §5.4 成分表の版 | 件数と自分の食品の最終更新時刻 | 成分表を書き換えるたびに上がる1行（`meal_food_revision`）。D1 では件数を数えるだけで約2,500行を読むため。版の文字列は `1-<番号>`。wrangler で直接書き換えた場合は上がらない |
 | §3.2 `config.sh` | `DEVICE_ID` などを直接書く | このリポジトリは公開するので、端末のID・署名チーム・接続先は Git 管理外の `scripts/config.local.sh` に置く（雛形は `config.local.sh.example`） |
+| §6.1 日のキャッシュ（段階1a） | SwiftData の `DaySnapshot` | `Caches/Days/<日>.json` に応答をそのまま置く。SwiftData は Outbox を作る段階1bで入れる |
+| §8.3 今日の要約（段階1a） | 目標との差、日の左右スワイプ、カレンダー | 合計（kcal・PFC・体重）だけ。日の切り替えは上の矢印。目標との差などは後の段階 |
 
 ---
 
