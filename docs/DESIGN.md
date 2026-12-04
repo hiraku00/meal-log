@@ -6,6 +6,13 @@ dashboard の食事記録（`/meals`）を、iPhone のネイティブアプリ�
 - dashboard 側の関連文書: `docs/meal-log-design.md`（全体）、`docs/meal-next-design.md`（目標・推移・体重）、`docs/meal-my-menu.md`、`docs/api-reference.md`、`docs/deployment-and-access.md`。
 - §14 の決めることは、2026-12-04 にユーザーが**すべて推奨どおり**に決めた。
 
+## 実装との違い
+
+| 項目 | 設計 | 実装 |
+| --- | --- | --- |
+| §5.4 成分表の版 | 件数と自分の食品の最終更新時刻 | 成分表を書き換えるたびに上がる1行（`meal_food_revision`）。D1 では件数を数えるだけで約2,500行を読むため。版の文字列は `1-<番号>`。wrangler で直接書き換えた場合は上がらない |
+| §3.2 `config.sh` | `DEVICE_ID` などを直接書く | このリポジトリは公開するので、端末のID・署名チーム・接続先は Git 管理外の `scripts/config.local.sh` に置く（雛形は `config.local.sh.example`） |
+
 ---
 
 ## 0. 前提（変えないこと）
@@ -708,7 +715,7 @@ UI テストは作らない。画面はシミュレーターで目視（§13 の
 - スクリプトのログに `devicectl copy to` の送信元パス（一時ファイル）を出さない／一時ファイルは `mktemp` で作り `trap` で消す。
 - アプリ用トークンでは `/api/meals` 以外を呼べない（§4.2）。端末を失くしたら Zero Trust でトークンを失効。
 - 写真から EXIF の位置を消して送る。位置は外食のときだけ別フィールドで送る。
-- この README / 設計書は公開リポジトリにしてもよい内容にとどめる（ホスト名・チーム名・client id を書かない）。
+- このリポジトリは公開する。README / 設計書は公開してよい内容にとどめる（ホスト名・チーム名・client id を書かない）。
 
 ---
 
@@ -752,3 +759,15 @@ UI テストは作らない。画面はシミュレーターで目視（§13 の
 2. 無料署名で `BGTaskScheduler`（バックグラウンドの更新）とバックグラウンド `URLSession` が動くか。
 3. Service Token のヘッダーを付けた `URLSession` の要求が Access を通り、Worker で `common_name` が読めるか（collector と同じはずだが、端末から一度確かめる）。
 4. `devicectl device copy to --domain-type appDataContainer` で `Documents/` にファイルを置けるか（gym-app でできているので、おそらく可）。
+
+### 15.1 結果（2026-12-04、iPhone 実機・iOS 26 系・Xcode 27.0）
+
+本物の Bundle ID `com.hiraku.MealLog` の使い捨て試験アプリ（リポジトリ外）で確かめた。
+
+| # | 結果 | 確かめ方・補足 |
+| --- | --- | --- |
+| 1 | **可**（条件付き） | 端末には無料署名のアプリが既に3つあったため、2つを iPhone から削除してから入れた。`-allowProvisioningUpdates` で App ID・プロファイルは自動で作られた。「3つまで」の上限に実際に当たるかは**未確認**（試さずに消した）。拡張が数に入るかも**未確認**（段階4の前に確かめる） |
+| 2a | バックグラウンド `URLSession`: **可** | 50MB のダウンロードをすぐ開始してホームに戻る → 38秒後に `handleEventsForBackgroundURLSession` でアプリが起こされ完了、通知も出た（アプリは後ろ）。なお `earliestBeginDate` を60秒後にした要求は、閉じている間17分以上動かず、前に来た時点で完了した（OS が後回しにする。→ Outbox は**すぐ開始**する。§7.1 のとおり） |
+| 2b | `BGTaskScheduler`: 予約は**可**、実行は**未確認** | `submit` は成功（Info.plist の `BGTaskSchedulerPermittedIdentifiers`・`UIBackgroundModes: fetch` で足りた）。実行されるかは数時間〜翌日待って確かめる |
+| 3 | **可** | アプリ用トークン `meal-log-ios`（Service Auth の専用ポリシー）で、Mac の curl と端末の `URLSession` の両方から `GET /api/meals` が 200。段階 D1 のデプロイ後（2026-12-04）、同じトークンで `/api/meals` は 200（`X-Meal-Api: 1`）、`/api/todos` と `/api/meals/pending` は 403。Worker が `common_name` を読めている |
+| 4 | **可** | `devicectl device copy to --domain-type appDataContainer --domain-identifier com.hiraku.MealLog --destination Documents/…` で置け、アプリから読めた。接続ファイルの取り込み → 削除まで試した。逆向き（`copy from`）で `Library/Preferences` を読めるので、試験のログ確認にも使える |

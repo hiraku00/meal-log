@@ -1,17 +1,28 @@
-# Meal Log（iPhone アプリ）
+# Meal Log
 
-dashboard の食事記録（`/meals`）を、iPhone から速く・片手で記録するためのネイティブアプリ。
+食事の記録を iPhone から速く・片手で行うためのネイティブアプリ（SwiftUI）。個人で使うために作っている。
 
-- **dashboard の一機能のクライアント**であって、独立したサービスではない。記録・写真・解析結果・目標・体重の正本は dashboard（Cloudflare Workers + D1 + R2）にあり、このアプリはその API を呼ぶ。
-- 解析（写真 → 料理・量 → 栄養）は従来どおり Mac の `claude -p`（dashboard の `collector/meals`）が進める。アプリは写真と記録を送り、結果を見て直して確定するだけ。
-- 無料の Apple ID（Personal Team）で実機に入れ、7日で切れる provisioning profile は Mac の launchd が自動で再ビルド・再インストールして切らさない（gym-app の Workout Log と同じ方式）。
+[dashboard](https://github.com/hiraku00/dashboard)（Cloudflare Workers + D1 + R2）の食事記録機能のクライアントで、単体では動かない。記録・写真・解析結果の正本はサーバー側にあり、端末にはキャッシュと送信待ちだけを持つ。
 
-状態: **設計のみ**。実装はまだ無い。設計書は [docs/DESIGN.md](docs/DESIGN.md)。
+> 状態: 開発中。サーバー側の準備が済み、アプリ本体はこれから。
 
-## 関係するリポジトリ
+## 構成
 
-| リポジトリ | 役割 |
-| --- | --- |
-| `~/Practice/dashboard` | 食事記録の正本（API・D1・R2・Web 画面・Mac の解析）。API を変えるときはこちらで PR を出す |
-| `~/Practice/gym-app` | 自動再ビルド・再インストールの仕組みの元（`scripts/`） |
-| `~/Practice/meal-log`（ここ） | iPhone アプリと、その自動再ビルドのスクリプト |
+- 写真を撮って送ると、料理と分量の解析は自分の Mac が後から行う。アプリでは結果を確認・修正して確定する。
+- 認証は Cloudflare Access の Service Token（食事の API だけを呼べる専用のもの）。端末では Keychain に保存する。
+- 有料の Apple Developer Program は使わない。7日で切れる署名は、Mac の launchd が定期的に再ビルド・再インストールして更新する。
+
+詳しい設計は [docs/DESIGN.md](docs/DESIGN.md)。
+
+## 必要なもの
+
+- Xcode（iOS 26 以降の SDK）と [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- 対応する API を持つサーバー（上記の dashboard）
+
+## 秘密の扱い
+
+トークン、端末の ID、署名チーム、接続先はリポジトリに置かない。Mac ではキーチェーンと Git 管理外の `scripts/config.local.sh` を使う。
+
+## License
+
+[MIT](LICENSE)

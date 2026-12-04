@@ -38,3 +38,15 @@ buildServer.json
 *.sqlite-shm
 *.sqlite-wal
 *.store
+
+# このマシンだけの設定・秘密（公開リポジトリなので入れない）
+config.local.sh
+meallog_connection.json
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer
+*.pem
+*.key
+.claude/

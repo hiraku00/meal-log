@@ -12,10 +12,10 @@ dashboard（`~/Practice/dashboard`）の食事記録（`/meals`）を、iPhone �
 | 段階 | 状態 |
 | --- | --- |
 | 設計 | 済み（2026-12-04） |
-| 0 実機で確かめる（§15） | 未着手 ← 次はここ |
-| D1 dashboard: アプリ用トークンの権限・`X-Meal-Api` | 未着手 |
-| D2 dashboard: 冪等キー・状態確認・成分表エクスポート | 未着手 |
-| 1a〜1c / 2 / 3 / 4 | 未着手 |
+| 0 実機で確かめる（§15） | ほぼ済み（2026-12-04。`BGTaskScheduler` の実行だけ待ち。§15.1） |
+| D1 dashboard: アプリ用トークンの権限・`X-Meal-Api` | 済み（2026-12-04。dashboard #344。本番確認済み） |
+| D2 dashboard: 冪等キー・状態確認・成分表エクスポート | 済み（2026-12-04。dashboard #346。本番で status・export・304 を確認。二重送信の防止は段階1bで実機確認） |
+| 1a〜1c / 2 / 3 / 4 | 未着手 ← 次は 1a |
 
 段階を終えたらこの表を更新する。設計から変えたことは DESIGN.md の冒頭に「実装との違い」として書き足す（dashboard の docs と同じ書き方）。
 
@@ -28,6 +28,7 @@ dashboard（`~/Practice/dashboard`）の食事記録（`/meals`）を、iPhone �
 ## 守ること
 
 - 回答・要約・タスク一覧は日本語。
+- **このリポジトリは public。** 端末のID・署名チーム・ホスト名・client id・secret・実際の食事や体重のデータ・個人のメールアドレスをコミットしない（環境ごとの値は `scripts/config.local.sh`）。テストの固定データは作り物にする。
 - **`devicectl device uninstall` は絶対に使わない**（送信待ちの写真が消える）。アップグレードインストールだけ。
 - **本番 D1 を繰り返し叩かない。** 2026-09-21 に確認用のループで 5M reads/日を使い切り、本番が止まった。アプリのポーリング・再送には必ず回数か時間の上限を付ける。本番の確認は1回だけ、先に Cloudflare の使用量を見る。
 - client secret はリポジトリ・`config.sh`・ログに書かない（Mac はキーチェーン、iPhone は Keychain）。ホスト名・チーム名・client id も文書に書かない。
