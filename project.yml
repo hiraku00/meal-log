@@ -1,0 +1,46 @@
+name: MealLog
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  MealLog:
+    type: application
+    platform: iOS
+    sources: [MealLog]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hiraku.MealLog
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "10"
+    info:
+      path: MealLog/Info.plist
+      properties:
+        CFBundleDisplayName: 食事
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+  MealLogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [MealLogTests]
+    dependencies:
+      - target: MealLog
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.hiraku.MealLogTests
+schemes:
+  MealLog:
+    build:
+      targets:
+        MealLog: all
+    test:
+      targets: [MealLogTests]

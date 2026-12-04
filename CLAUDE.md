@@ -15,7 +15,8 @@ dashboard（`~/Practice/dashboard`）の食事記録（`/meals`）を、iPhone �
 | 0 実機で確かめる（§15） | ほぼ済み（2026-12-04。`BGTaskScheduler` の実行だけ待ち。§15.1） |
 | D1 dashboard: アプリ用トークンの権限・`X-Meal-Api` | 済み（2026-12-04。dashboard #344。本番確認済み） |
 | D2 dashboard: 冪等キー・状態確認・成分表エクスポート | 済み（2026-12-04。dashboard #346。本番で status・export・304 を確認。二重送信の防止は段階1bで実機確認） |
-| 1a〜1c / 2 / 3 / 4 | 未着手 ← 次は 1a |
+| 1a 雛形・接続・今日の表示・`scripts/` | 実装済み（2026-12-04。実機でテスト6件・接続の取り込み・取得を確認）。画面の目視は利用者の確認待ち |
+| 1b / 1c / 2 / 3 / 4 | 未着手 ← 次は 1b |
 
 段階を終えたらこの表を更新する。設計から変えたことは DESIGN.md の冒頭に「実装との違い」として書き足す（dashboard の docs と同じ書き方）。
 
@@ -48,4 +49,6 @@ xcodegen generate
 xcodebuild -project MealLog.xcodeproj -scheme MealLog -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
 ```
 
-（`project.yml` は段階1aで作る。`.xcodeproj` は Git 管理外）
+（`.xcodeproj` と `Info.plist` は XcodeGen が作る。Git 管理外）
+
+実機で使うときは `scripts/config.local.sh` が要る。テストは実機で走らせる方が速い（シミュレーターは2026-12-04に止まった）。

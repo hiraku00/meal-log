@@ -4,7 +4,7 @@
 
 [dashboard](https://github.com/hiraku00/dashboard)（Cloudflare Workers + D1 + R2）の食事記録機能のクライアントで、単体では動かない。記録・写真・解析結果の正本はサーバー側にあり、端末にはキャッシュと送信待ちだけを持つ。
 
-> 状態: 開発中。サーバー側の準備が済み、アプリ本体はこれから。
+> 状態: 開発中。いまは日ごとの記録の表示と接続の設定まで。撮影・修正はこれから。
 
 ## 構成
 
@@ -18,6 +18,33 @@
 
 - Xcode（iOS 26 以降の SDK）と [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - 対応する API を持つサーバー（上記の dashboard）
+
+## 準備と実行
+
+1. `scripts/config.local.sh.example` を `scripts/config.local.sh` に写して、端末の ID・署名チーム・サーバーの URL を入れる。
+2. Service Token を Mac のキーチェーンに入れる。`<Client ID>` は自分の値に置き換える（secret は聞かれてから貼る）。
+
+```bash
+security add-generic-password -s meal-log:ios-token -a '<Client ID>' -w
+```
+
+3. 実機へビルドして入れ、接続情報を送る（`jq` が必要）。
+
+```bash
+./scripts/rebuild_and_install.sh --force
+```
+
+4. 署名を切らさないために、30分おきの自動再ビルドを登録する。
+
+```bash
+sed "s|__PROJECT_DIR__|$PWD|" scripts/launchd/com.hiraku.meallog.rebuild.plist.template > ~/Library/LaunchAgents/com.hiraku.meallog.rebuild.plist
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.hiraku.meallog.rebuild.plist
+```
+
+テストは `xcodegen generate` のあと、`xcodebuild test` を実機かシミュレーターを指定して実行する。
 
 ## 秘密の扱い
 

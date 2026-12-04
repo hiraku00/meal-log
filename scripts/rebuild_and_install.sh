@@ -1,0 +1,81 @@
+#!/bin/bash
+# 無料の Apple ID の署名（7日）が切れないように、再ビルドして実機へ入れ直す。
+# launchd が30分おきに呼ぶ。前の成功から5日たつまでは何もしない。--force でその確認を飛ばす。
+# `devicectl device uninstall` は絶対に使わない（端末の送信待ちが消える）。
+
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/config.sh"
+
+REBUILD_INTERVAL_DAYS=5
+PROFILE_REFRESH_THRESHOLD_DAYS=2
+PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+STATE_FILE="$LOG_DIR/last_success"
+FORCE=false
+[[ "${1:-}" == "--force" ]] && FORCE=true
+
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/rebuild_$(date +%Y%m%d_%H%M%S).log"
+echo "=== $(date) : check ===" >> "$LOG_FILE"
+source "$SCRIPT_DIR/lib_status.sh"
+prune_old_logs
+
+if ! $FORCE && [[ -f "$STATE_FILE" ]]; then
+  ELAPSED_DAYS=$(( ($(date +%s) - $(cat "$STATE_FILE")) / 86400 ))
+  if (( ELAPSED_DAYS < REBUILD_INTERVAL_DAYS )); then
+    echo "前の成功から ${ELAPSED_DAYS} 日（${REBUILD_INTERVAL_DAYS} 日で再ビルド）。何もしません。" >> "$LOG_FILE"
+    exit 0
+  fi
+fi
+
+if ! device_reachable; then
+  echo "端末に届きません（state: ${DEVICE_STATE:-unknown}）。次の回にやり直します。" >> "$LOG_FILE"
+  exit 0
+fi
+if ! acquire_device_lock; then
+  echo "他のアプリが再ビルド中です。次の回にやり直します。" >> "$LOG_FILE"
+  exit 0
+fi
+
+report() {
+  local extra="${2:-}"
+  update_and_push_status ".lastRebuildAttemptAt = \$now | .lastRebuildResult = \$result | .rebuildIntervalDays = \$days$extra" \
+    --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg result "$1" --argjson days "$REBUILD_INTERVAL_DAYS"
+}
+fail() {
+  report "$1"
+  echo "$1。次の回にやり直します。" >> "$LOG_FILE"
+  exit 1
+}
+
+cd "$PROJECT_DIR"
+
+# このアプリのプロファイルが期限切れ間近のときだけ消して、作り直させる
+for f in "$PROFILE_DIR"/*.mobileprovision; do
+  [[ -e "$f" ]] || continue
+  APP_ID=$(security cms -D -i "$f" 2>/dev/null | plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null || true)
+  [[ "$APP_ID" == *".$BUNDLE_ID" ]] || continue
+  EXPIRATION=$(security cms -D -i "$f" 2>/dev/null | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
+  # 値は UTC
+  EXPIRATION_EPOCH=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$EXPIRATION" +%s 2>/dev/null || echo 0)
+  REMAINING_DAYS=$(( (EXPIRATION_EPOCH - $(date +%s)) / 86400 ))
+  if (( REMAINING_DAYS <= PROFILE_REFRESH_THRESHOLD_DAYS )); then
+    echo "プロファイルの残り ${REMAINING_DAYS} 日。作り直します。" >> "$LOG_FILE"
+    rm -f "$f"
+  fi
+done
+
+BUILD_ARGS=(-project MealLog.xcodeproj -scheme MealLog -configuration Debug -destination "id=$DEVICE_ID"
+  -allowProvisioningUpdates "DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM")
+
+xcodegen generate >> "$LOG_FILE" 2>&1 || fail generate_failed
+xcodebuild "${BUILD_ARGS[@]}" build >> "$LOG_FILE" 2>&1 || fail build_failed
+
+PRODUCTS_DIR=$(xcodebuild "${BUILD_ARGS[@]}" -showBuildSettings 2>>"$LOG_FILE" | sed -n 's/^ *TARGET_BUILD_DIR = //p' | head -n 1)
+xcrun devicectl device install app --device "$DEVICE_ID" "$PRODUCTS_DIR/MealLog.app" >> "$LOG_FILE" 2>&1 || fail install_failed
+
+report success ' | .lastRebuildSuccessAt = $now'
+"$SCRIPT_DIR/push_connection.sh" >> "$LOG_FILE" 2>&1 || echo "接続情報の送信に失敗しました。" >> "$LOG_FILE"
+
+date +%s > "$STATE_FILE"
+echo "=== $(date) : done ===" >> "$LOG_FILE"
