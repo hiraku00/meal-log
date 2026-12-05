@@ -60,6 +60,27 @@ final class PhotoCache {
         return image
     }
 
+    /// 設計 §6.2: 200MB を超えたら古い順に消す（OS も消すが、それまで溜めない）
+    nonisolated static let limitBytes = 200 * 1024 * 1024
+
+    nonisolated static func pruneInBackground() {
+        let directory = URL.cachesDirectory.appending(path: "Photos")
+        Task.detached(priority: .background) { prune(directory, limit: limitBytes) }
+    }
+
+    nonisolated static func prune(_ directory: URL, limit: Int) {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else { return }
+        let entries = files.compactMap { url -> (url: URL, size: Int, date: Date)? in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
+        for entry in entries.sorted(by: { $0.date < $1.date }) where total > limit {
+            if (try? FileManager.default.removeItem(at: entry.url)) != nil { total -= entry.size }
+        }
+    }
+
     func removeAll() {
         thumbnails.removeAllObjects()
         try? FileManager.default.removeItem(at: directory)

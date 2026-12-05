@@ -133,6 +133,10 @@ struct MenuEditor: View {
             ToolbarItem(placement: .confirmationAction) { Button("保存") { save() }.disabled(busy || invalid != nil) }
         }
         .task(id: term) {
+            // 入力が止まってから探す
+            if !term.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            }
             do {
                 try await FoodCatalog.shared.load(client: model.client)
             } catch is CancellationError {

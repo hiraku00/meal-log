@@ -22,6 +22,15 @@ struct RootView: View {
                     }
                     Tab("設定", systemImage: "gearshape", value: "settings") { SettingsView() }
                 }
+                // 撮るのは1タップで（DESIGN §1.1・§8.2）。食事の種類は時刻から決める
+                .tabViewBottomAccessory {
+                    Button { actions.requested = .camera } label: {
+                        Label("\(MealClock.defaultMealType(at: .now).label)を撮る", systemImage: "camera.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .accessibilityHint("カメラを開きます")
+                }
                 .overlay(alignment: .bottom) { undoBar }
                 .onChange(of: actions.requested, initial: true) { _, requested in
                     if requested != nil { tab = "today" }
@@ -56,7 +65,7 @@ struct RootView: View {
             .padding()
             .background(.regularMaterial, in: .rect(cornerRadius: 12))
             .padding(.horizontal)
-            .padding(.bottom, 64)
+            .padding(.bottom, 120)
         }
     }
 }

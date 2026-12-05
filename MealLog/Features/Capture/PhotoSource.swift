@@ -33,7 +33,10 @@ struct OnePhotoMenu<Label: View>: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let output = PhotoProcessor.process(data) { done(output.jpeg) }
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let output = await Task.detached(priority: .userInitiated, operation: { PhotoProcessor.process(data) }).value {
+                    done(output.jpeg)
+                }
                 picked = nil
             }
         }

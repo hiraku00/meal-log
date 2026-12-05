@@ -31,6 +31,13 @@ struct TodayView: View {
                 if model.needsAppUpdate {
                     Section { Label("アプリの更新が必要です", systemImage: "arrow.down.circle") }
                 }
+                if model.outboxStoreFailed {
+                    Section {
+                        Label("送信待ちの保存先を開けませんでした。送る前にアプリを閉じると、その記録は消えます。", systemImage: "externaldrive.badge.exclamationmark")
+                            .foregroundStyle(.red)
+                    }
+                }
+                if let data = model.model { inboxBanner(model.visible(data.inbox)) }
                 if !waiting.isEmpty {
                     Section("送信待ち") {
                         ForEach(waiting) { OutboxRow(item: $0) }
@@ -144,9 +151,39 @@ struct TodayView: View {
         }
     }
 
+    /// 確認が要るもの（自分の操作が要る）と、解析中のもの（待つだけ）を分けて、いちばん上に出す
+    @ViewBuilder
+    private func inboxBanner(_ inbox: [MealDTO]) -> some View {
+        let review = inbox.filter { $0.status.needsReview }.count
+        let analyzing = inbox.count - review
+        if !inbox.isEmpty {
+            Section {
+                NavigationLink(value: "inbox") {
+                    HStack(spacing: 12) {
+                        Image(systemName: review > 0 ? "checklist" : "hourglass")
+                            .font(.title2)
+                            .foregroundStyle(review > 0 ? Color.accentColor : Color.secondary)
+                            .frame(width: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if review > 0 {
+                                Text("確認待ち \(review)件").font(.headline)
+                                Text(analyzing > 0 ? "タップして確かめる・解析中 \(analyzing)件" : "タップして確かめる")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Text("解析中 \(analyzing)件").font(.headline)
+                                Text("Mac で解析しています。終わると知らせます").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .listRowBackground(review > 0 ? Color.accentColor.opacity(0.12) : nil)
+        }
+    }
+
     private func summary(_ data: MealsModelDTO) -> some View {
-        let inbox = model.visible(data.inbox)
-        return Section {
+        Section {
             SummaryView(day: data.day, meals: model.visible(data.meals), target: data.target) { editingTarget = true }
             Button { weighing = true } label: {
                 LabeledContent("体重") {
@@ -158,11 +195,6 @@ struct TodayView: View {
                 }
             }
             .tint(.primary)
-            if !inbox.isEmpty {
-                NavigationLink(value: "inbox") {
-                    Label("確認・解析待ち \(inbox.count)件", systemImage: "tray")
-                }
-            }
         }
     }
 }
@@ -200,9 +232,7 @@ struct MealRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
                 if meal.status.countsInTotals { Text("\(Int(meal.kcal.rounded()))kcal").font(.subheadline) }
-                Text(meal.status.label)
-                    .font(.caption2)
-                    .foregroundStyle(meal.status == .confirmed ? Color.secondary : Color.orange)
+                StatusChip(status: meal.status)
             }
         }
         .accessibilityElement(children: .combine)
@@ -266,6 +296,38 @@ struct OutboxRow: View {
         }
         .confirmationDialog("送っていない記録と写真を消します。元に戻せません。", isPresented: $confirming, titleVisibility: .visible) {
             Button("消す", role: .destructive) { model.outbox.discard(item) }
+        }
+    }
+}
+
+/// 状態ごとに見分けられるように（色だけに頼らず、記号も変える）
+struct StatusChip: View {
+    let status: MealStatus
+
+    var body: some View {
+        HStack(spacing: 3) {
+            switch status {
+            case .pending, .analyzing:
+                ProgressView().controlSize(.mini)
+            case .ready:
+                Image(systemName: "exclamationmark.circle.fill")
+            case .failed:
+                Image(systemName: "xmark.octagon.fill")
+            case .confirmed:
+                Image(systemName: "checkmark")
+            }
+            Text(status.label)
+        }
+        .font(.caption2)
+        .foregroundStyle(color)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var color: Color {
+        switch status {
+        case .pending, .analyzing, .confirmed: .secondary
+        case .ready: .accentColor
+        case .failed: .red
         }
     }
 }

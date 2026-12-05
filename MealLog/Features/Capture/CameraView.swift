@@ -67,6 +67,8 @@ private struct CameraPreview: UIViewRepresentable {
 struct CameraView: View {
     @Environment(\.dismiss) private var dismiss
     let capture: CaptureModel
+    /// 渡されたときは「このまま送る」を出す（送る前の画面を開かずに、既定値で送る）
+    var send: (() -> Void)?
     @State private var camera = CameraController()
     @State private var unavailable = false
     @State private var taken = 0
@@ -82,6 +84,15 @@ struct CameraView: View {
                 }
             }
             PhotoStrip(capture: capture)
+            if let send {
+                Button { send() } label: {
+                    Label("このまま送る", systemImage: "paperplane.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(capture.photos.isEmpty || capture.isBusy)
+                .padding(.horizontal)
+            }
             HStack {
                 Button("閉じる") { dismiss() }.frame(width: 80, height: 44)
                 Spacer()
@@ -94,14 +105,17 @@ struct CameraView: View {
                 .disabled(unavailable || capture.isFull)
                 .accessibilityLabel("シャッター")
                 Spacer()
-                Button("完了") { dismiss() }.bold().frame(width: 80, height: 44).disabled(capture.photos.isEmpty)
+                // 縮小が終わるまで待つ（閉じた後に写真が届いて、使われないことがないように）
+                Button(send == nil ? "完了" : "次へ") { dismiss() }
+                    .bold().frame(width: 80, height: 44)
+                    .disabled(capture.photos.isEmpty || capture.isBusy)
             }
             .padding(.horizontal)
         }
         .padding(.bottom)
         .sensoryFeedback(.impact, trigger: taken)
         .task {
-            camera.onPhoto = { capture.add($0, fromCamera: true) }
+            camera.onPhoto = { data in Task { await capture.add(data, fromCamera: true) } }
             unavailable = await !camera.start()
         }
         .onDisappear { camera.stop() }

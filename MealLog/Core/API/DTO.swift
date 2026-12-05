@@ -64,6 +64,9 @@ enum MealStatus: String, Decodable, Sendable {
         }
     }
 
+    /// 人が確かめる番のもの（解析が終わった・失敗した）
+    var needsReview: Bool { self == .ready || self == .failed }
+
     /// 解析が終わっていて、合計に数えるもの（countsInTotals と同じ）
     var countsInTotals: Bool { self == .ready || self == .confirmed }
 }
