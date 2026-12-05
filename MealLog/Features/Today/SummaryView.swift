@@ -14,7 +14,7 @@ struct SummaryView: View {
         let shown = scope.map { type in meals.filter { $0.mealType == type } } ?? meals
         VStack(alignment: .leading, spacing: 10) {
             if let kcal = targets[.kcal] {
-                headline(total: shown.total("kcal"), goal: kcal.value)
+                headline(total: shown.total("kcal"), goal: kcal)
             }
             ForEach([Nutrient.protein, .fat, .carbs, .fiber, .salt], id: \.self) { key in
                 if let goal = targets[key] { nutrientRow(key, total: shown.total(key.rawValue), goal: goal) }
@@ -25,13 +25,12 @@ struct SummaryView: View {
         }
     }
 
-    /// 知りたいのは「あと何 kcal 食べられるか」（ウィジェットと同じ言い方）
-    private func headline(total: Double, goal: Double) -> some View {
-        let rest = Int((goal - total).rounded())
-        let over = rest < 0
+    /// 大きな数字はいままでに食べた kcal（web と同じ）。目標との差は右に小さく出す
+    private func headline(total: Double, goal: NutrientTarget) -> some View {
+        let status = Targets.status(total, goal)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(over ? "超過" : "あと").font(.subheadline).foregroundStyle(.secondary)
+                Text("食べた").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
                 // 1日か、食事ごとか。使うことは少ないので小さく
                 Picker("範囲", selection: $scope) {
@@ -43,24 +42,23 @@ struct SummaryView: View {
                 .font(.footnote)
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if over { Image(systemName: "exclamationmark.triangle.fill").font(.title2).accessibilityHidden(true) }
-                Text(abs(rest).formatted())
+                Text(Int(total.rounded()).formatted())
                     .font(.system(size: 44, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
-                Text("kcal").font(.title3.weight(.semibold))
+                Text("/ \(Int(goal.value.rounded()).formatted()) kcal")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer()
+                StatusLabel(status: status, unit: "kcal").font(.subheadline.weight(.semibold))
             }
-            .foregroundStyle(over ? Color.orange : Color.primary)
-            ProgressView(value: min(1, total / max(1, goal)))
-                .tint(over ? .orange : .accentColor)
-            Text("\(Int(total.rounded()).formatted()) / \(Int(goal.rounded()).formatted()) kcal 食べた")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            ProgressView(value: min(1, total / max(1, goal.value)))
+                .tint(status.state == .over ? .orange : .accentColor)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(over ? "\(abs(rest))キロカロリー超過" : "あと\(rest)キロカロリー")
+        .accessibilityLabel("\(Int(total.rounded()))キロカロリー食べた。目標\(Int(goal.value.rounded()))。\(status.label)")
     }
 
     private func nutrientRow(_ key: Nutrient, total: Double, goal: NutrientTarget) -> some View {
