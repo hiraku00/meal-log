@@ -11,6 +11,10 @@ struct WeightSheet: View {
     @State private var busy = false
     @State private var error: String?
 
+    /// 前回の値の前後 20kg だけ（2,800 行のホイールは重い）
+    /// 回しているあいだに範囲が動かないように、開いたときの値で決める
+    @State private var center = 600
+    private var range: ClosedRange<Int> { max(200, center - 200)...min(3000, max(200, center - 200) + 400) }
     private var existing: BodyLogDTO? { model.model?.body.today }
     private var fatValue: Double? { Double(fat.trimmingCharacters(in: .whitespaces)) }
     private var badFat: Bool { !fat.isEmpty && !(fatValue.map { $0 >= 2 && $0 <= 70 } ?? false) }
@@ -19,7 +23,7 @@ struct WeightSheet: View {
         NavigationStack {
             Form {
                 Picker("体重", selection: $tenths) {
-                    ForEach(200...3000, id: \.self) { Text("\((Double($0) / 10).formatted(.number.precision(.fractionLength(1)))) kg").tag($0) }
+                    ForEach(range, id: \.self) { Text("\((Double($0) / 10).formatted(.number.precision(.fractionLength(1)))) kg").tag($0) }
                 }
                 .pickerStyle(.wheel)
                 LabeledContent("体脂肪率 (%)") {
@@ -55,7 +59,10 @@ struct WeightSheet: View {
     private func start() {
         guard !started, let body = model.model?.body else { return }
         started = true
-        if let last = body.today ?? body.latest { tenths = Int((last.weightKg * 10).rounded()) }
+        if let last = body.today ?? body.latest {
+            tenths = Int((last.weightKg * 10).rounded())
+            center = tenths
+        }
         if let value = body.today?.bodyFatPct { fat = value.formatted() }
     }
 

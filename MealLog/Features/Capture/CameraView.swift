@@ -33,10 +33,12 @@ final class CameraController: NSObject, AVCapturePhotoCaptureDelegate, @unchecke
         queue.async { self.session.stopRunning() }
     }
 
-    func capture() {
+    func capture(flash: Bool) {
         queue.async {
             guard self.session.isRunning else { return }
-            self.output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
+            let settings = AVCapturePhotoSettings()
+            if flash, self.output.supportedFlashModes.contains(.on) { settings.flashMode = .on }
+            self.output.capturePhoto(with: settings, delegate: self)
         }
     }
 
@@ -72,17 +74,30 @@ struct CameraView: View {
     @State private var camera = CameraController()
     @State private var unavailable = false
     @State private var taken = 0
+    @State private var flash = false
+    /// 撮った瞬間に画面を一瞬暗くする（撮れたことが目で分かるように）
+    @State private var blink = false
 
     var body: some View {
         VStack(spacing: 16) {
-            ZStack {
+            ZStack(alignment: .topTrailing) {
                 Color.black
                 if unavailable {
                     Text("カメラを使えません。設定アプリでカメラを許可してください。").foregroundStyle(.white).padding()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     CameraPreview(session: camera.session)
+                    Color.black.opacity(blink ? 0.6 : 0).allowsHitTesting(false)
+                    Button(flash ? "フラッシュ オン" : "フラッシュ オフ", systemImage: flash ? "bolt.fill" : "bolt.slash.fill") { flash.toggle() }
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                        .foregroundStyle(flash ? Color.yellow : Color.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.4), in: .circle)
+                        .padding(12)
                 }
             }
+            .clipShape(.rect(cornerRadius: 16))
             PhotoStrip(capture: capture)
             if let send {
                 Button { send() } label: {
@@ -94,25 +109,37 @@ struct CameraView: View {
                 .padding(.horizontal)
             }
             HStack {
-                Button("閉じる") { dismiss() }.frame(width: 80, height: 44)
+                Button("閉じる") { dismiss() }.frame(width: 80, height: 44).foregroundStyle(.white)
                 Spacer()
                 Button {
-                    camera.capture()
+                    camera.capture(flash: flash)
                     taken += 1
+                    blink = true
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(60))
+                        withAnimation(.easeOut(duration: 0.25)) { blink = false }
+                    }
                 } label: {
-                    Circle().strokeBorder(lineWidth: 4).frame(width: 72, height: 72)
+                    ZStack {
+                        Circle().strokeBorder(.white, lineWidth: 4).frame(width: 76, height: 76)
+                        Circle().fill(.white).frame(width: 62, height: 62)
+                    }
+                    .opacity(unavailable || capture.isFull ? 0.4 : 1)
                 }
+                .buttonStyle(.plain)
                 .disabled(unavailable || capture.isFull)
                 .accessibilityLabel("シャッター")
                 Spacer()
                 // 縮小が終わるまで待つ（閉じた後に写真が届いて、使われないことがないように）
                 Button(send == nil ? "完了" : "次へ") { dismiss() }
-                    .bold().frame(width: 80, height: 44)
+                    .bold().frame(width: 80, height: 44).foregroundStyle(.white)
                     .disabled(capture.photos.isEmpty || capture.isBusy)
             }
             .padding(.horizontal)
         }
         .padding(.bottom)
+        .background(.black)
+        .environment(\.colorScheme, .dark)
         .sensoryFeedback(.impact, trigger: taken)
         .task {
             camera.onPhoto = { data in Task { await capture.add(data, fromCamera: true) } }

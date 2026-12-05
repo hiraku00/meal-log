@@ -196,7 +196,7 @@ struct OutboxTests {
         item.setGrams(50)
         #expect(item.source == "manual")
         #expect(item.value("kcal") == 75)
-        let update = MealUpdate(confirm: true, eatenAt: .now, mealType: .dinner, placeKind: .home, placeName: "x", placeUrl: "y", items: [item])
+        let update = MealUpdate(confirm: true, eatenAt: .now, mealType: .dinner, placeKind: .home, placeName: "x", placeUrl: "y", note: "", items: [item])
         #expect(update.placeName.isEmpty && update.placeUrl.isEmpty)
         let sent = String(decoding: try JSONEncoder().encode(update), as: UTF8.self)
         #expect(sent.contains(#""eatenRatio":0.5"#))

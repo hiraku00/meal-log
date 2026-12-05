@@ -4,7 +4,8 @@ import Observation
 /// ショートカットやコントロールから頼まれたこと。画面が受け取って開く。
 @MainActor @Observable
 final class QuickActions {
-    enum Action { case camera, weight }
+    /// inbox は解析の通知をタップしたとき（確認待ちの一覧を開く）
+    enum Action { case camera, weight, inbox }
     static let shared = QuickActions()
     var requested: Action?
 }

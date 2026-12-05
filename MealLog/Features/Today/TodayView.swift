@@ -10,6 +10,7 @@ struct TodayView: View {
     @State private var weighing = false
     @State private var editingTarget = false
     @State private var failure: String?
+    @State private var path: [String] = []
     private let actions = QuickActions.shared
 
     private var waiting: [OutboxMeal] {
@@ -17,26 +18,9 @@ struct TodayView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
-                if model.outbox.isBlocked {
-                    Section { Label("接続できません（設定の接続を確認してください）", systemImage: "key.slash").foregroundStyle(.red) }
-                }
-                if let message = model.errorMessage {
-                    Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-                }
-                if let failure {
-                    Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-                }
-                if model.needsAppUpdate {
-                    Section { Label("アプリの更新が必要です", systemImage: "arrow.down.circle") }
-                }
-                if model.outboxStoreFailed {
-                    Section {
-                        Label("送信待ちの保存先を開けませんでした。送る前にアプリを閉じると、その記録は消えます。", systemImage: "externaldrive.badge.exclamationmark")
-                            .foregroundStyle(.red)
-                    }
-                }
+                notices
                 if let data = model.model { inboxBanner(model.visible(data.inbox)) }
                 if !waiting.isEmpty {
                     Section("送信待ち") {
@@ -52,9 +36,25 @@ struct TodayView: View {
                 } else if model.isLoading {
                     ProgressView().frame(maxWidth: .infinity)
                 }
+                let meals = model.visible(model.model?.meals ?? [])
+                if model.model != nil, meals.isEmpty, waiting.isEmpty {
+                    Section {
+                        ContentUnavailableView {
+                            Label("まだ記録がありません", systemImage: "fork.knife")
+                        } description: {
+                            Text(model.day == MealClock.day(of: .now) ? "下の「撮る」か、各食事の「記録」から" : "各食事の「記録」から足せます")
+                        }
+                    }
+                }
                 // 記録が無くても、4つの枠は常に出す
                 ForEach([MealType.breakfast, .lunch, .dinner, .snack], id: \.self) { type in
-                    mealSection(type, model.visible(model.model?.meals ?? []).filter { $0.mealType == type })
+                    mealSection(type, meals.filter { $0.mealType == type })
+                }
+            }
+            .confirmationDialog(choosing.map { "\($0.label)の記録" } ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
+                                titleVisibility: .visible, presenting: choosing) { type in
+                ForEach(RecordMethod.allCases, id: \.self) { method in
+                    Button(method.label) { recording = RecordRequest(method: method, mealType: type, day: model.day) }
                 }
             }
             .navigationTitle(MealClock.title(of: model.day))
@@ -101,6 +101,7 @@ struct TodayView: View {
                 switch requested {
                 case .camera: recording = RecordRequest(method: .camera, mealType: MealClock.defaultMealType(at: .now), day: today)
                 case .weight: weighing = true
+                case .inbox: path = ["inbox"]
                 }
             }
         }
@@ -126,14 +127,20 @@ struct TodayView: View {
                         Button("消す", systemImage: "trash", role: .destructive) { model.deletion.request(meal.id) }
                     }
             }
-            Button("\(type.label)を記録", systemImage: "plus.circle.fill") { choosing = type }
-                .confirmationDialog("\(type.label)の記録", isPresented: Binding(get: { choosing == type }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
-                    ForEach(RecordMethod.allCases, id: \.self) { method in
-                        Button(method.label) { recording = RecordRequest(method: method, mealType: type, day: model.day) }
-                    }
-                }
+            // 記録のある枠は見出しの＋だけにして、画面を短くする
+            if meals.isEmpty {
+                Button("\(type.label)を記録", systemImage: "plus.circle.fill") { choosing = type }
+            }
         } header: {
-            Text(meals.isEmpty ? type.label : "\(type.label)　\(Int(meals.total("kcal").rounded()))kcal")
+            HStack {
+                Text(meals.isEmpty ? type.label : "\(type.label)　\(Int(meals.total("kcal").rounded()))kcal")
+                Spacer()
+                if !meals.isEmpty {
+                    Button("\(type.label)を足す", systemImage: "plus.circle.fill") { choosing = type }
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                }
+            }
         }
     }
 
@@ -148,6 +155,56 @@ struct TodayView: View {
             } catch {
                 failure = error.localizedDescription
             }
+        }
+    }
+
+    private struct Notice: Identifiable {
+        var id: String
+        var icon: String
+        var text: String
+        var action: (title: String, run: () -> Void)?
+    }
+
+    /// 知らせることを1つの帯にまとめる（ばらばらの区切りで並べない）
+    private var noticeList: [Notice] {
+        var list: [Notice] = []
+        if model.outboxStoreFailed {
+            list.append(Notice(id: "store", icon: "externaldrive.badge.exclamationmark", text: "送信待ちの保存先を開けませんでした。送る前にアプリを閉じると、その記録は消えます。"))
+        }
+        if model.outbox.isBlocked {
+            list.append(Notice(id: "blocked", icon: "key.slash", text: "接続できません。設定の「接続」を確かめてください。",
+                               action: ("送り直す", { model.outbox.unblock() })))
+        }
+        if let message = model.errorMessage {
+            list.append(Notice(id: "error", icon: "exclamationmark.triangle", text: message,
+                               action: ("もう一度", { Task { await model.refresh() } })))
+        }
+        if let failure {
+            list.append(Notice(id: "failure", icon: "exclamationmark.triangle", text: failure, action: ("閉じる", { self.failure = nil })))
+        }
+        if model.needsAppUpdate {
+            list.append(Notice(id: "update", icon: "arrow.down.circle", text: "アプリの更新が必要です（Mac の自動の再ビルドで直ります）"))
+        }
+        return list
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        let list = noticeList
+        if !list.isEmpty {
+            Section {
+                ForEach(list) { notice in
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(notice.text, systemImage: notice.icon).foregroundStyle(.red)
+                        Spacer(minLength: 8)
+                        if let action = notice.action {
+                            Button(action.title, action: action.run).buttonStyle(.bordered).controlSize(.small)
+                        }
+                    }
+                    .font(.callout)
+                }
+            }
+            .listRowBackground(Color.red.opacity(0.08))
         }
     }
 

@@ -71,16 +71,18 @@ struct MealUpdate: Encodable, Sendable {
     }
 
     var confirm: Bool
-    var eatenAt, mealType, placeKind, placeName, placeUrl: String
+    var eatenAt, mealType, placeKind, placeName, placeUrl, note: String
     var items: [Item]
 
-    init(confirm: Bool, eatenAt: Date, mealType: MealType, placeKind: PlaceKind, placeName: String, placeUrl: String, items: [EditItem]) {
+    init(confirm: Bool, eatenAt: Date, mealType: MealType, placeKind: PlaceKind, placeName: String, placeUrl: String,
+         note: String, items: [EditItem]) {
         self.confirm = confirm
         self.eatenAt = MealClock.iso(eatenAt)
         self.mealType = mealType.rawValue
         self.placeKind = placeKind.rawValue
         self.placeName = placeKind == .out ? placeName : ""
         self.placeUrl = placeKind == .out ? placeUrl : ""
+        self.note = note
         self.items = items.map {
             Item(name: $0.name, nameTh: $0.nameTh, grams: $0.grams, source: $0.source, confidence: $0.confidence,
                  portionNote: $0.portionNote, per100: $0.per100, extraUnknown: !$0.hasExtra, ingredients: $0.ingredients, detail: $0.detail)

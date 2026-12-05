@@ -26,6 +26,14 @@ struct ReviewFixTests {
         #expect(FoodCatalog.search("  ", in: index).isEmpty)
     }
 
+    @Test func savingSendsTheMemo() throws {
+        let update = MealUpdate(confirm: true, eatenAt: .now, mealType: .lunch, placeKind: .out, placeName: "店", placeUrl: "",
+                                note: "半分残した", items: [])
+        let sent = String(decoding: try JSONEncoder().encode(update), as: UTF8.self)
+        #expect(sent.contains(#""note":"半分残した""#))
+        #expect(sent.contains(#""confirm":true"#))
+    }
+
     @Test func onlyFinishedAnalysesNeedReview() {
         #expect(MealStatus.allReviewable == [.ready, .failed])
     }
