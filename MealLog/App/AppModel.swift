@@ -204,7 +204,7 @@ final class AppModel {
         let ids = watch.ids()
         guard !ids.isEmpty, let client, let statuses = try? await client.statuses(ids: ids) else { return false }
         let result = watch.settle(asked: ids, statuses: statuses)
-        if notify, result.finished > 0 { await AnalysisWatch.notify(finished: result.finished) }
+        if notify, !result.finished.isEmpty { await AnalysisWatch.notify(finished: result.finished) }
         return result.changed
     }
 }

@@ -16,12 +16,24 @@ final class FoodCatalog {
         var folded: String
     }
 
-    func load(client: APIClient?) async throws {
+    /// 端末に持っている成分表（設定の「端末の状態」に出す）
+    struct Status: Sendable {
+        var count: Int
+        var version: String
+        var checkedAt: Date?
+    }
+
+    var status: Status? {
+        export.map { Status(count: $0.foods.count, version: $0.version, checkedAt: UserDefaults.standard.object(forKey: Self.checkedKey) as? Date) }
+    }
+
+    /// force: 1日1回の決まりを待たずに確かめる（人が「今すぐ」を押したとき。変わっていなければ 304 で中身は読まない）
+    func load(client: APIClient?, force: Bool = false) async throws {
         if export == nil, let data = try? Data(contentsOf: file) {
             await use(try? JSONDecoder().decode(FoodExportDTO.self, from: data))
         }
         let checked = UserDefaults.standard.object(forKey: Self.checkedKey) as? Date
-        if export != nil, let checked, Date.now.timeIntervalSince(checked) < 86400 { return }
+        if !force, export != nil, let checked, Date.now.timeIntervalSince(checked) < 86400 { return }
         guard let client else { return }
         if let data = try await client.foodsExport(version: export?.version) {
             await use(try JSONDecoder().decode(FoodExportDTO.self, from: data))

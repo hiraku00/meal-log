@@ -6,7 +6,7 @@
 
 | 呼び出し | 使う所 | アプリ側の型 |
 | --- | --- | --- |
-| `GET /api/meals?date=` | 今日の画面 | `MealsModelDTO`（`MealLog/Core/API/DTO.swift`） |
+| `GET /api/meals?date=` | 今日の画面（体重の前回差に `body.previous` を使う。無い版では出さない） | `MealsModelDTO`（`MealLog/Core/API/DTO.swift`） |
 | `GET /api/meals/photos/:id` | 一覧の写真 | JPEG |
 | `POST /api/meals`（multipart。`clientRequestId` 付き） | 撮影した記録の送信 | 201 / 200（送り済み）の `{id,day,status}`。400・413・415 は直らない失敗、401・403 は接続情報の問題、ほかは送り直す（`Core/Sync/UploadOutcome.swift`） |
 | `POST /api/meals`（`menuItems`・`menuId` / `pickedItems`） | マイメニュー・履歴・検索からの記録（解析なしで確定） | 同上 |

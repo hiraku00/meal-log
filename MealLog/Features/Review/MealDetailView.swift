@@ -25,6 +25,8 @@ struct MealDetailView: View {
     /// 保存しようとしたら、開いた後にほかの画面（Web など）で直されていた
     @State private var staleConflict = false
     @State private var lastConfirm = false
+    @State private var showsNutrients = false
+    @FocusState private var memoFocused: Bool
 
     init(meal: MealDTO) {
         self.meal = meal
@@ -57,8 +59,22 @@ struct MealDetailView: View {
             }
             if let questions = meal.notes?.questions, !questions.isEmpty {
                 Section("確かめたいこと") {
-                    ForEach(questions, id: \.self) { Text($0) }
-                    Text("量を直すか、下のメモに答えを書いて解析し直してください").font(.caption).foregroundStyle(.secondary)
+                    ForEach(questions, id: \.self) { question in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(question)
+                            if !waiting {
+                                HStack {
+                                    if !items.isEmpty {
+                                        Button("半分だった") { halveAll() }
+                                    }
+                                    Button("メモで答える") { answer(question) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                    Text("量を直すか、メモに答えを書いて解析し直してください").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if !waiting {
@@ -154,6 +170,9 @@ struct MealDetailView: View {
             Text("この画面を開いた後に、Web などで直されています。上書きすると、そちらで直した内容は消えます。")
         }
         .sheet(isPresented: $copying) { CopySheet(meal: meal) }
+        .sheet(isPresented: $showsNutrients) {
+            NutrientTableSheet(title: "この食事の栄養", totals: nutrientTotals, incomplete: items.contains { !$0.hasExtra })
+        }
         .sheet(isPresented: $adding) {
             AddFoodSheet(mealType: mealType) { new in
                 items.append(contentsOf: new)
@@ -246,18 +265,40 @@ struct MealDetailView: View {
             }
             Button("食べたものを足す", systemImage: "plus") { adding = true }
             if !items.isEmpty {
-                Button("全部を半分にする（半分食べた）") {
-                    for index in items.indices { items[index].setGrams(items[index].grams / 2) }
-                    dirty = true
+                Button("全部を半分にする（半分食べた）") { halveAll() }
+                Button { showsNutrients = true } label: {
+                    HStack {
+                        Text("合計 \(total("kcal"))kcal　P\(total("protein"))　F\(total("fat"))　C\(total("carbs"))").font(.headline)
+                        Spacer()
+                        Image(systemName: "list.bullet.rectangle").foregroundStyle(.secondary)
+                    }
                 }
-                Text("合計 \(total("kcal"))kcal　P\(total("protein"))　F\(total("fat"))　C\(total("carbs"))").font(.headline)
+                .tint(.primary)
+                .accessibilityHint("23項目の一覧を開きます")
             }
         }
+    }
+
+    private func halveAll() {
+        for index in items.indices { items[index].setGrams(items[index].grams / 2) }
+        dirty = true
+    }
+
+    /// 質問をメモに書き足す（答えを続けて書いて、解析し直してもらう）
+    private func answer(_ question: String) {
+        let line = "\(question) → "
+        memo = memo.isEmpty ? line : "\(memo)\n\(line)"
+        memoFocused = true
+    }
+
+    private var nutrientTotals: [String: Double] {
+        Dictionary(uniqueKeysWithValues: NutrientInfo.all.map { info in (info.key, items.reduce(0) { $0 + $1.value(info.key) }) })
     }
 
     private var memoSection: some View {
         Section(canAnalyze ? "メモ（解析のヒント）" : "メモ") {
             TextField("例: ご飯大盛り。半分残した", text: $memo, axis: .vertical)
+                .focused($memoFocused)
             // 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
             if canAnalyze {
                 Button(memoChanged ? "メモを反映して解析し直す" : "もう一度解析する") {

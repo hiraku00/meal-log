@@ -31,6 +31,11 @@ struct SettingsView: View {
 
 struct DeviceStatusView: View {
     @Environment(AppModel.self) private var model
+    @State private var foods: FoodCatalog.Status?
+    @State private var checkingFoods = false
+    @State private var foodsError: String?
+    /// 接続のトークンの期限（Cloudflare で作ったときの期限を、人が書き留める。0 は未設定）
+    @AppStorage(TokenExpiry.key) private var tokenExpiry: Double = 0
 
     private func dateTime(_ date: Date?) -> String {
         date?.formatted(.dateTime.month().day().hour().minute()) ?? "-"
@@ -86,6 +91,41 @@ struct DeviceStatusView: View {
             } footer: {
                 Text("記録と写真の正本は dashboard にあるので、Mac へのバックアップはしていません。端末にだけあるのは送信待ちです。アプリで撮った写真は写真ライブラリにも保存します（設定で止められます）。")
             }
+            Section {
+                if let foods {
+                    LabeledContent("品目", value: "\(foods.count.formatted())件")
+                    LabeledContent("版", value: foods.version)
+                    LabeledContent("最後に確かめた", value: dateTime(foods.checkedAt))
+                } else {
+                    Text("まだ取っていません").foregroundStyle(.secondary)
+                }
+                Button(checkingFoods ? "確かめています…" : "今すぐ確かめる", systemImage: "arrow.clockwise") { checkFoods() }
+                    .disabled(checkingFoods || model.client == nil)
+                if let foodsError { Text(foodsError).font(.caption).foregroundStyle(.red) }
+            } header: {
+                Text("成分表")
+            } footer: {
+                Text("検索は端末の中の成分表で行います。新しい版があるかは1日1回確かめます（変わっていなければ中身は読みません）。")
+            }
+            Section {
+                if tokenExpiry > 0 {
+                    let date = Date(timeIntervalSince1970: tokenExpiry)
+                    let days = TokenExpiry.days(until: date)
+                    DatePicker("トークンの期限", selection: Binding(get: { date }, set: { tokenExpiry = $0.timeIntervalSince1970 }), displayedComponents: .date)
+                        .foregroundStyle(TokenExpiry.isSoon(days: days) ? Color.red : Color.primary)
+                    Text(days >= 0 ? "あと\(days)日" : "期限を過ぎています").font(.caption)
+                        .foregroundStyle(TokenExpiry.isSoon(days: days) ? Color.red : Color.secondary)
+                    Button("メモを消す", role: .destructive) { tokenExpiry = 0 }
+                } else {
+                    Button("期限を書き留める", systemImage: "calendar.badge.plus") {
+                        tokenExpiry = Date.now.addingTimeInterval(365 * 86400).timeIntervalSince1970
+                    }
+                }
+            } header: {
+                Text("接続のトークン")
+            } footer: {
+                Text("トークンの期限はアプリからは分からないので、作ったときの期限を書き留めておきます。14日を切ると赤くなります。切れたら Cloudflare で作り直し、「接続」で入れ直します。")
+            }
             Section("バックグラウンド更新") {
                 let lastRun = UserDefaults.standard.object(forKey: BackgroundRefresh.lastRunKey) as? Date
                 LabeledContent("最後に動いた", value: lastRun?.formatted(date: .abbreviated, time: .shortened) ?? "まだ")
@@ -97,5 +137,39 @@ struct DeviceStatusView: View {
             }
         }
         .navigationTitle("端末の状態")
+        .task {
+            if FoodCatalog.shared.status == nil { foods = try? await loadedFoods() } else { foods = FoodCatalog.shared.status }
+        }
+    }
+
+    private func loadedFoods() async throws -> FoodCatalog.Status? {
+        // 端末のファイルを読むだけ（ここでは取りに行かない）
+        try await FoodCatalog.shared.load(client: nil)
+        return FoodCatalog.shared.status
+    }
+
+    private func checkFoods() {
+        checkingFoods = true
+        foodsError = nil
+        Task {
+            do {
+                try await FoodCatalog.shared.load(client: model.client, force: true)
+            } catch {
+                foodsError = error.localizedDescription
+            }
+            foods = FoodCatalog.shared.status
+            checkingFoods = false
+        }
+    }
+}
+
+enum TokenExpiry {
+    static let key = "connection.tokenExpiry"
+
+    nonisolated static func isSoon(days: Int) -> Bool { days <= 14 }
+
+    /// 過ぎていれば負（DeviceSchedule.days と違い、0 で止めない）
+    nonisolated static func days(until date: Date, now: Date = .now) -> Int {
+        Int((date.timeIntervalSince(now) / 86400).rounded(.down))
     }
 }

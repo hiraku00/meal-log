@@ -24,16 +24,16 @@ struct AnalysisWatch {
         entries = current
     }
 
-    /// 解析が終わっていないものだけを残し、終わった（確認待ち・失敗）件数を返す。消された・確定したものは黙って忘れる
-    func settle(asked: [String], statuses: [MealStatusDTO]) -> (finished: Int, changed: Bool) {
+    /// 解析が終わっていないものだけを残し、終わった（確認待ち・失敗）食事を返す。消された・確定したものは黙って忘れる
+    func settle(asked: [String], statuses: [MealStatusDTO]) -> (finished: [String], changed: Bool) {
         let byId = Dictionary(statuses.map { ($0.id, $0.status) }, uniquingKeysWith: { $1 })
         var current = entries
-        var finished = 0
+        var finished: [String] = []
         var changed = false
         for id in asked {
             switch byId[id] {
             case .pending, .analyzing: continue
-            case .ready, .failed: finished += 1
+            case .ready, .failed: finished.append(id)
             case .confirmed, nil: break
             }
             current[id] = nil
@@ -47,10 +47,14 @@ struct AnalysisWatch {
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
     }
 
-    static func notify(finished: Int) async {
+    static let mealIdKey = "mealId"
+
+    /// 1件だけなら、タップでその食事を開けるように id を付ける
+    static func notify(finished: [String]) async {
         let content = UNMutableNotificationContent()
         content.title = "食事の解析が終わりました"
-        content.body = "確認待ち \(finished)件"
+        content.body = finished.count == 1 ? "タップして確かめる" : "確認待ち \(finished.count)件"
+        if finished.count == 1, let id = finished.first { content.userInfo = [mealIdKey: id] }
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "analysis", content: content, trigger: nil))
     }

@@ -9,6 +9,8 @@ final class Outbox {
     private(set) var items: [OutboxMeal] = []
     /// 接続情報が断られた。直すまで送らない
     private(set) var isBlocked = false
+    /// ネットワークにつながっていない（画面の帯に出す）
+    private(set) var isOffline = false
     /// 送れた日（画面が取り直す）
     var onSent: (_ day: String, _ pendingId: String?) -> Void = { _, _ in }
 
@@ -44,6 +46,7 @@ final class Outbox {
     private func networkChanged(online: Bool) {
         if online, wasOffline { flush(ignoringDelay: true) }
         wasOffline = !online
+        isOffline = !online
     }
 
     private func reload() {

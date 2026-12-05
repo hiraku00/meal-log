@@ -11,6 +11,7 @@ struct TodayView: View {
     @State private var editingTarget = false
     @State private var failure: String?
     @State private var path: [String] = []
+    @State private var showsDayNutrients = false
     private let actions = QuickActions.shared
 
     private var waiting: [OutboxMeal] {
@@ -102,6 +103,7 @@ struct TodayView: View {
                 case .camera: recording = RecordRequest(method: .camera, mealType: MealClock.defaultMealType(at: .now), day: today)
                 case .weight: weighing = true
                 case .inbox: path = ["inbox"]
+                case .meal(let id): open(meal: id)
                 }
             }
         }
@@ -144,6 +146,15 @@ struct TodayView: View {
         }
     }
 
+    /// 通知から開く。手元に無ければ1回だけ取り直し、それでも無ければ（消された・確定したなど）確認待ちの一覧にする
+    private func open(meal id: String) {
+        func known() -> Bool { model.model.map { ($0.meals + $0.inbox).contains { $0.id == id } } ?? false }
+        Task {
+            if !known() { await model.refresh() }
+            path = known() ? [id] : ["inbox"]
+        }
+    }
+
     /// 写真の無い記録は解析できないので、サーバーが断る（そのときは理由を出す）
     private func reanalyze(_ meal: MealDTO) {
         guard let client = model.client else { return }
@@ -168,6 +179,11 @@ struct TodayView: View {
     /// 知らせることを1つの帯にまとめる（ばらばらの区切りで並べない）
     private var noticeList: [Notice] {
         var list: [Notice] = []
+        if model.outbox.isOffline {
+            let count = model.outbox.items.count
+            list.append(Notice(id: "offline", icon: "wifi.slash",
+                               text: count > 0 ? "オフライン — 送信待ち \(count)件。つながると送ります" : "オフライン — 撮った記録は、つながると送ります"))
+        }
         if model.outboxStoreFailed {
             list.append(Notice(id: "store", icon: "externaldrive.badge.exclamationmark", text: "送信待ちの保存先を開けませんでした。送る前にアプリを閉じると、その記録は消えます。"))
         }
@@ -242,10 +258,32 @@ struct TodayView: View {
     private func summary(_ data: MealsModelDTO) -> some View {
         Section {
             SummaryView(day: data.day, meals: model.visible(data.meals), target: data.target) { editingTarget = true }
+                // 左右に払って日を移る（ボタンと同じ。未来の日へは行かない）
+                .contentShape(.rect)
+                .gesture(DragGesture(minimumDistance: 30).onEnded { drag in
+                    guard abs(drag.translation.width) > 80, abs(drag.translation.width) > abs(drag.translation.height) * 2 else { return }
+                    let next = MealClock.shift(model.day, by: drag.translation.width < 0 ? 1 : -1)
+                    guard next <= MealClock.day(of: .now) else { return }
+                    model.show(day: next)
+                })
+            Button("23項目を見る", systemImage: "list.bullet.rectangle") { showsDayNutrients = true }
+                .sheet(isPresented: $showsDayNutrients) {
+                    let meals = model.visible(data.meals).filter(\.status.countsInTotals)
+                    NutrientTableSheet(title: "\(MealClock.title(of: data.day))の栄養",
+                                       totals: Dictionary(uniqueKeysWithValues: NutrientInfo.all.map { ($0.key, meals.total($0.key)) }),
+                                       incomplete: meals.contains { $0.items.contains { $0.hasExtra == false } })
+                }
             Button { weighing = true } label: {
                 LabeledContent("体重") {
                     if let weight = data.body.today {
-                        Text("\(weight.weightKg.formatted(.number.precision(.fractionLength(1))))kg\(weight.bodyFatPct.map { "　\($0.formatted())%" } ?? "")")
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(weight.weightKg.formatted(.number.precision(.fractionLength(1))))kg\(weight.bodyFatPct.map { "　\($0.formatted())%" } ?? "")")
+                            if let previous = data.body.previous {
+                                Text(WeightChange.text(weight.weightKg - previous.weightKg, since: previous.day))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     } else {
                         Text("記録する")
                     }
@@ -386,5 +424,17 @@ struct StatusChip: View {
         case .ready: .accentColor
         case .failed: .red
         }
+    }
+}
+
+/// 画面の外（テスト）からも呼べるように View の外に置く（View の中は MainActor に縛られる）
+enum WeightChange {
+    /// 前回から ±0.0kg（前回の日付つき）
+    nonisolated static func text(_ delta: Double, since day: String) -> String {
+        let rounded = (delta * 10).rounded() / 10
+        let sign = rounded > 0 ? "+" : rounded < 0 ? "−" : "±"
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        let date = parts.count == 3 ? "\(parts[1])/\(parts[2])" : day
+        return "前回（\(date)）から \(sign)\(abs(rounded).formatted(.number.precision(.fractionLength(1))))kg"
     }
 }

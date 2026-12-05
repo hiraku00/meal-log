@@ -211,7 +211,8 @@ struct OutboxTests {
         watch.add(["a", "b", "c"], now: start)
         let asked = watch.ids(now: start)
         let result = watch.settle(asked: asked, statuses: [MealStatusDTO(id: "a", status: .ready), MealStatusDTO(id: "b", status: .analyzing)])
-        #expect(result == (1, true))
+        #expect(result.finished == ["a"])
+        #expect(result.changed)
         #expect(watch.ids(now: start) == ["b"])
         #expect(watch.ids(now: start.addingTimeInterval(AnalysisWatch.lifetime)).isEmpty)
     }
