@@ -13,6 +13,7 @@ struct TrendsView: View {
     @State private var stats: StatsDTO?
     @State private var selected: Date?
     @State private var error: String?
+    @State private var loading = false
 
     private var to: String { MealClock.shift(MealClock.day(of: .now), by: -span * back) }
     private var from: String { MealClock.shift(to, by: -(span - 1)) }
@@ -49,7 +50,8 @@ struct TrendsView: View {
                 if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
                 if let stats {
                     if let day = selectedDay { selection(day, stats) }
-                    charts(stats)
+                    // 取り直しのあいだは前のグラフを薄く出しておく（ちらつかせない）
+                    charts(stats).opacity(loading ? 0.4 : 1)
                 } else if error == nil {
                     ProgressView().frame(maxWidth: .infinity)
                 }
@@ -89,11 +91,16 @@ struct TrendsView: View {
         Section {
             Chart {
                 ForEach(recorded) { stat in
-                    BarMark(x: .value("日", date(stat.day), unit: .day), y: .value("kcal", stat.totals["kcal"] ?? 0))
+                    let kcal = stat.totals["kcal"] ?? 0
+                    let goal = goals.first { $0.day == stat.day }?.targets[.kcal]?.value ?? 0
+                    // 目標を1割超えた日は色を変える（今日の画面の「超過」と同じ境目）
+                    BarMark(x: .value("日", date(stat.day), unit: .day), y: .value("kcal", kcal))
+                        .foregroundStyle(goal > 0 && kcal > goal * 1.1 ? Color.orange : Color.accentColor)
                 }
                 ForEach(goals, id: \.day) { goal in
                     LineMark(x: .value("日", date(goal.day), unit: .day), y: .value("目標", goal.targets[.kcal]?.value ?? 0))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .interpolationMethod(.stepCenter)
                 }
                 rule
@@ -126,7 +133,8 @@ struct TrendsView: View {
                     }
                     ForEach(goals, id: \.day) { goal in
                         LineMark(x: .value("日", date(goal.day), unit: .day), y: .value("目安", goal.targets[key]?.value ?? 0))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             .interpolationMethod(.stepCenter)
                     }
                     rule
@@ -168,13 +176,15 @@ struct TrendsView: View {
             stats = cached
             return
         }
-        stats = nil
+        loading = true
+        defer { loading = false }
         do {
             let found = try await client.stats(from: from, to: to)
             model.cache(found, from: from, to: to)
             guard from == self.from, to == self.to else { return }
             stats = found
         } catch {
+            if !Task.isCancelled { stats = nil }
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
     }

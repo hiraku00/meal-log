@@ -21,6 +21,7 @@ struct MealDetailView: View {
     @State private var saved = false
     @State private var confirmingLeave = false
     @State private var confirmingReanalyze = false
+    @State private var showsWhenWhere = false
 
     init(meal: MealDTO) {
         self.meal = meal
@@ -35,7 +36,8 @@ struct MealDetailView: View {
     private var waiting: Bool { meal.status == .pending || meal.status == .analyzing }
     /// 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
     private var canAnalyze: Bool { !meal.photoIds.isEmpty }
-    private var changed: Bool { dirty || !photos.isEmpty }
+    private var memoChanged: Bool { memo != meal.note }
+    private var changed: Bool { dirty || memoChanged || !photos.isEmpty }
     private var badURL: Bool { place.kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil }
 
     private func total(_ key: String) -> Int { Int(items.reduce(0) { $0 + $1.value(key) }.rounded()) }
@@ -43,10 +45,12 @@ struct MealDetailView: View {
     var body: some View {
         Form {
             photoSection
-            Section {
-                LabeledContent("状態", value: meal.status.label)
-                if meal.status == .failed, !meal.error.isEmpty { Text(meal.error).foregroundStyle(.red) }
-                if waiting { Text("Mac で解析中です。終わると直せます。").foregroundStyle(.secondary) }
+            if meal.status != .confirmed {
+                Section {
+                    LabeledContent("状態") { StatusChip(status: meal.status).font(.body) }
+                    if meal.status == .failed, !meal.error.isEmpty { Text(meal.error).foregroundStyle(.red) }
+                    if waiting { Text("Mac で解析中です。終わると直せます。").foregroundStyle(.secondary) }
+                }
             }
             if let questions = meal.notes?.questions, !questions.isEmpty {
                 Section("確かめたいこと") {
@@ -56,29 +60,24 @@ struct MealDetailView: View {
             }
             if !waiting {
                 itemSection
-                if canAnalyze { memoSection }
-                Section("時刻・場所") {
-                    DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
-                        .environment(\.timeZone, MealClock.timeZone)
-                    Picker("食事", selection: $mealType) {
-                        ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0) }
+                memoSection
+                // 直すことは少ないので、ふだんは1行にたたむ
+                Section {
+                    DisclosureGroup(isExpanded: $showsWhenWhere) {
+                        DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
+                            .environment(\.timeZone, MealClock.timeZone)
+                        Picker("食事", selection: $mealType) {
+                            ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Picker("場所", selection: $place.kind) {
+                            ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if place.kind == .out { PlaceFields(value: $place) }
+                    } label: {
+                        LabeledContent("時刻・場所", value: whenWhere)
                     }
-                    .pickerStyle(.segmented)
-                    Picker("場所", selection: $place.kind) {
-                        ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    if place.kind == .out { PlaceFields(value: $place) }
-                }
-            }
-            Section {
-                if meal.status == .confirmed {
-                    Button("別の日・食事に複製", systemImage: "plus.square.on.square") { copying = true }
-                        .disabled(changed)
-                }
-                Button("この食事を消す", role: .destructive) {
-                    model.deletion.request(meal.id)
-                    dismiss()
                 }
             }
         }
@@ -86,6 +85,18 @@ struct MealDetailView: View {
         // 直したまま戻ると捨てることになるので、戻る前に確かめる（端からの払いも止まる）
         .navigationBarBackButtonHidden(changed)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("ほかの操作", systemImage: "ellipsis.circle") {
+                    if meal.status == .confirmed {
+                        Button("別の日・食事に複製", systemImage: "plus.square.on.square") { copying = true }
+                            .disabled(changed)
+                    }
+                    Button("この食事を消す", systemImage: "trash", role: .destructive) {
+                        model.deletion.request(meal.id)
+                        dismiss()
+                    }
+                }
+            }
             if changed {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("戻る", systemImage: "chevron.backward") { confirmingLeave = true }
@@ -101,18 +112,26 @@ struct MealDetailView: View {
             VStack {
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 if busy { ProgressView("保存中…") }
-                if !waiting {
+                if waiting {
+                } else if meal.status == .confirmed {
+                    // 確定した食事は、確定のまま保存する（confirm: false で送ると確認待ちに戻ってしまう）
+                    Button { save(confirm: !items.isEmpty) } label: { Text(changed ? "保存" : "確定済み").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(!changed || (items.isEmpty && (dirty || photos.isEmpty)) || badURL || busy)
+                } else {
                     HStack {
-                        Button { save(confirm: false) } label: { Text("保存").frame(maxWidth: .infinity) }
+                        Button { save(confirm: false) } label: { Text("あとで").frame(maxWidth: .infinity) }
                             .buttonStyle(.bordered)
                             .disabled(!changed || (items.isEmpty && (dirty || photos.isEmpty)) || badURL || busy)
-                        Button { save(confirm: true) } label: {
-                            Text(meal.status == .confirmed && !changed ? "確定済み" : "確定").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled((meal.status == .confirmed && !changed) || items.isEmpty || badURL || busy)
+                        Button { save(confirm: true) } label: { Text("確定").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(items.isEmpty || badURL || busy)
                     }
                     .controlSize(.large)
+                    Text("「あとで」は直した所だけ保存して確認待ちに残します。「確定」で確認を終えます。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding()
@@ -224,16 +243,25 @@ struct MealDetailView: View {
     }
 
     private var memoSection: some View {
-        Section("メモ（解析のヒント）") {
+        Section(canAnalyze ? "メモ（解析のヒント）" : "メモ") {
             TextField("例: ご飯大盛り。半分残した", text: $memo, axis: .vertical)
-            Button(memo == meal.note ? "もう一度解析する" : "メモを反映して解析し直す") {
-                if dirty { confirmingReanalyze = true } else { reanalyze() }
+            // 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
+            if canAnalyze {
+                Button(memoChanged ? "メモを反映して解析し直す" : "もう一度解析する") {
+                    if dirty || !photos.isEmpty { confirmingReanalyze = true } else { reanalyze() }
+                }
+                .confirmationDialog("直した品目・時刻・場所・写真は保存されず、解析の結果に置き換わります", isPresented: $confirmingReanalyze, titleVisibility: .visible) {
+                    Button("解析し直す", role: .destructive) { reanalyze() }
+                }
+                Text("解析し直すと、直した品目は置き換わります").font(.caption).foregroundStyle(.secondary)
             }
-            .confirmationDialog("直した品目・時刻・場所は保存されず、解析の結果に置き換わります", isPresented: $confirmingReanalyze, titleVisibility: .visible) {
-                Button("解析し直す", role: .destructive) { reanalyze() }
-            }
-            Text("解析し直すと、直した品目は置き換わります").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private var whenWhere: String {
+        let time = eatenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: MealClock.timeZone))
+        let where_ = place.kind == .out ? (place.name.isEmpty ? PlaceKind.out.label : place.name) : PlaceKind.home.label
+        return "\(mealType.label)・\(time)・\(where_)"
     }
 
     private func reanalyze() {
@@ -245,7 +273,8 @@ struct MealDetailView: View {
 
     private func save(confirm: Bool) {
         let update = MealUpdate(confirm: confirm, eatenAt: eatenAt, mealType: mealType, placeKind: place.kind,
-                                placeName: place.name, placeUrl: PlaceURL.extract(place.url) ?? "", items: items)
+                                placeName: place.name, placeUrl: PlaceURL.extract(place.url) ?? "",
+                                note: String(memo.prefix(300)), items: items)
         // 品目の無い食事（解析の失敗）は、写真の変更だけを送る
         let sendsMeal = !items.isEmpty
         run { if sendsMeal { try await $0.update(id: meal.id, update) } }
@@ -290,7 +319,7 @@ private struct PickedPhoto: View {
             if let image = UIImage(data: jpeg) { Image(uiImage: image).resizable().scaledToFit() }
             Text(note).font(.caption).padding(4).background(.regularMaterial, in: .capsule).padding(4)
         }
-        .frame(width: 260, height: 260)
+        .frame(width: 220, height: 220)
     }
 }
 
@@ -306,7 +335,7 @@ struct MealPhoto: View {
             Color.secondary.opacity(0.15)
             if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView() }
         }
-        .frame(width: 260, height: 260)
+        .frame(width: 220, height: 220)
         .task {
             if let client = model.client, let data = await PhotoCache.shared.data(.photo(id), client: client) { image = UIImage(data: data) }
         }
