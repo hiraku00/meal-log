@@ -23,9 +23,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// 解析の通知をタップしたら、確認待ちの一覧を開く
+    /// 解析の通知をタップしたら、その食事（1件のとき）か確認待ちの一覧を開く
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run { QuickActions.shared.requested = .inbox }
+        let mealId = response.notification.request.content.userInfo[AnalysisWatch.mealIdKey] as? String
+        await MainActor.run { QuickActions.shared.requested = mealId.map { .meal($0) } ?? .inbox }
     }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping @Sendable () -> Void) {

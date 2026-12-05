@@ -69,3 +69,34 @@ private extension MealStatus {
         [.pending, .analyzing, .ready, .failed, .confirmed].filter(\.needsReview)
     }
 }
+
+/// 設計の残り（23項目・体重の前回差）
+struct RemainingDesignTests {
+    @Test func theNutrientListMatchesTheServersTwentyThreeKeys() {
+        #expect(NutrientInfo.all.count == 23)
+        #expect(Set(NutrientInfo.all.map(\.key)).count == 23)
+        #expect(NutrientInfo.all.first { $0.key == "vit_b1" }?.format(0.123) == "0.12")
+    }
+
+    @Test func theWeightChangeShowsASignAndTheDay() {
+        #expect(WeightChange.text(-0.34, since: "2026-12-03") == "前回（12/3）から −0.3kg")
+        #expect(WeightChange.text(0.26, since: "2026-11-30") == "前回（11/30）から +0.3kg")
+        #expect(WeightChange.text(0.02, since: "2026-12-04") == "前回（12/4）から ±0.0kg")
+    }
+
+    @Test func anOlderServerWithoutThePreviousWeightStillDecodes() throws {
+        let body = try JSONDecoder().decode(BodyDTO.self, from: Data(#"{"today":null,"latest":{"day":"2026-12-01","weightKg":60}}"#.utf8))
+        #expect(body.previous == nil)
+        #expect(body.latest?.weightKg == 60)
+    }
+}
+
+struct TokenExpiryTests {
+    @Test func aPassedExpiryIsNegativeAndTwoWeeksIsSoon() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(TokenExpiry.days(until: now.addingTimeInterval(-86400 * 1.5), now: now) == -2)
+        #expect(TokenExpiry.days(until: now.addingTimeInterval(86400 * 14.5), now: now) == 14)
+        #expect(TokenExpiry.isSoon(days: 14))
+        #expect(!TokenExpiry.isSoon(days: 15))
+    }
+}

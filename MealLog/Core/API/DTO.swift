@@ -21,6 +21,8 @@ struct RecentPlaceDTO: Decodable, Hashable, Sendable {
 struct BodyDTO: Decodable, Sendable {
     var today: BodyLogDTO?
     var latest: BodyLogDTO?
+    /// その日より前の最後の記録（dashboard の版によっては無い）
+    var previous: BodyLogDTO?
 }
 
 struct BodyLogDTO: Decodable, Sendable {
