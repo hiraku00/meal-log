@@ -4,6 +4,8 @@ import SwiftUI
 struct GramSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var item: EditItem
+    /// マイメニューで決めた単位（茶碗1杯など）。あればチップで量を入れられる
+    var units: [FoodUnit] = []
     @FocusState private var typing: Bool
     /// 数字を横になぞって増減する（4pt で 1g）
     @State private var dragStart: Double?
@@ -37,6 +39,19 @@ struct GramSheet: View {
                     Text("左右になぞると 1g ずつ").font(.caption2).foregroundStyle(.secondary)
                     Text("\(Int(item.value("kcal").rounded()))kcal　P\(Int(item.value("protein").rounded()))　F\(Int(item.value("fat").rounded()))　C\(Int(item.value("carbs").rounded()))")
                         .monospacedDigit()
+                    if !units.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
+                            ForEach(units, id: \.self) { unit in
+                                ForEach([1.0, 2.0], id: \.self) { count in
+                                    Button("\(count.formatted())\(unit.name) \((unit.grams * count).formatted())g") {
+                                        item.setGrams(unit.grams * count)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .tint(.accentColor)
+                                }
+                            }
+                        }
+                    }
                     // 文字を大きくしても、はみ出さずに折り返す
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
                         ForEach(steps, id: \.self) { delta in

@@ -22,6 +22,9 @@ struct MealDetailView: View {
     @State private var confirmingLeave = false
     @State private var confirmingReanalyze = false
     @State private var showsWhenWhere = false
+    /// 保存しようとしたら、開いた後にほかの画面（Web など）で直されていた
+    @State private var staleConflict = false
+    @State private var lastConfirm = false
 
     init(meal: MealDTO) {
         self.meal = meal
@@ -140,6 +143,16 @@ struct MealDetailView: View {
         .onChange(of: mealType) { dirty = true }
         .onChange(of: place) { dirty = true }
         .sensoryFeedback(.success, trigger: saved)
+        .alert("ほかの画面で直されていました", isPresented: $staleConflict) {
+            Button("閉じて読み直す") {
+                dismiss()
+                Task { await model.refresh() }
+            }
+            Button("この内容で上書きする", role: .destructive) { save(confirm: lastConfirm, force: true) }
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("この画面を開いた後に、Web などで直されています。上書きすると、そちらで直した内容は消えます。")
+        }
         .sheet(isPresented: $copying) { CopySheet(meal: meal) }
         .sheet(isPresented: $adding) {
             AddFoodSheet(mealType: mealType) { new in
@@ -152,7 +165,7 @@ struct MealDetailView: View {
                 GramSheet(item: Binding(get: { items[index] }, set: {
                     items[index] = $0
                     dirty = true
-                }))
+                }), units: units(for: items[index]))
             }
         }
     }
@@ -258,6 +271,13 @@ struct MealDetailView: View {
         }
     }
 
+    /// その食品にマイメニューで単位を付けていれば、それを使う（同じ単位は1つに）
+    private func units(for item: EditItem) -> [FoodUnit] {
+        guard let code = item.singleFoodCode else { return [] }
+        var seen = Set<FoodUnit>()
+        return (model.model?.menus ?? []).flatMap(\.items).filter { $0.foodCode == code }.compactMap(\.unit).filter { seen.insert($0).inserted }
+    }
+
     private var whenWhere: String {
         let time = eatenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: MealClock.timeZone))
         let where_ = place.kind == .out ? (place.name.isEmpty ? PlaceKind.out.label : place.name) : PlaceKind.home.label
@@ -271,17 +291,38 @@ struct MealDetailView: View {
         }
     }
 
-    private func save(confirm: Bool) {
+    /// force: ほかの画面で直されていても上書きする（人がそう決めたとき）
+    private func save(confirm: Bool, force: Bool = false) {
+        lastConfirm = confirm
         let update = MealUpdate(confirm: confirm, eatenAt: eatenAt, mealType: mealType, placeKind: place.kind,
                                 placeName: place.name, placeUrl: PlaceURL.extract(place.url) ?? "",
                                 note: String(memo.prefix(300)), items: items)
         // 品目の無い食事（解析の失敗）は、写真の変更だけを送る
         let sendsMeal = !items.isEmpty
-        run { if sendsMeal { try await $0.update(id: meal.id, update) } }
+        let mealId = meal.id
+        // 開いたときの時刻（dashboard が返さない版なら nil で、確かめずに上書きする）。DESIGN §5.5
+        let opened = force ? nil : meal.updatedAt
+        let photosChanged = !photos.isEmpty
+        run(check: { client in
+            // 写真を送ると時刻が変わるので、送る前に、ほかの画面で直されていないかを確かめる（主キーで1行読むだけ）
+            guard sendsMeal, photosChanged, let opened else { return }
+            if let now = try await client.statuses(ids: [mealId]).first?.updatedAt, now != opened {
+                throw APIError.stale("ほかの画面で直されていました")
+            }
+        }) { client in
+            guard sendsMeal else { return }
+            var update = update
+            if opened != nil {
+                // 自分で送った写真の分だけ時刻が進んでいるので、送った後の時刻を元にする
+                update.baseUpdatedAt = photosChanged ? try await client.statuses(ids: [mealId]).first?.updatedAt : opened
+            }
+            try await client.update(id: mealId, update)
+        }
     }
 
     /// 先に写真の変更を送る。送れなければ画面に残してエラーを出す
-    private func run(_ work: @escaping @Sendable (APIClient) async throws -> Void, after: @escaping () -> Void = {}) {
+    private func run(check: @escaping @Sendable (APIClient) async throws -> Void = { _ in },
+                     _ work: @escaping @Sendable (APIClient) async throws -> Void, after: @escaping () -> Void = {}) {
         guard let client = model.client, !busy else { return }
         busy = true
         error = nil
@@ -289,6 +330,7 @@ struct MealDetailView: View {
             defer { busy = false }
             var pending = photos
             do {
+                try await check(client)
                 do {
                     try await pending.apply(mealId: meal.id, client: client)
                     photos = pending
@@ -302,6 +344,9 @@ struct MealDetailView: View {
                 after()
                 dismiss()
                 await model.refresh()
+            } catch APIError.stale {
+                // 直した内容は画面に残したまま、どうするかを聞く
+                staleConflict = true
             } catch {
                 self.error = error.localizedDescription
             }
