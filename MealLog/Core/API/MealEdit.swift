@@ -73,6 +73,8 @@ struct MealUpdate: Encodable, Sendable {
     var confirm: Bool
     var eatenAt, mealType, placeKind, placeName, placeUrl, note: String
     var items: [Item]
+    /// 開いたときの updatedAt。ほかの画面で直されていたら 409（stale）になる。nil なら確かめずに上書きする
+    var baseUpdatedAt: String?
 
     init(confirm: Bool, eatenAt: Date, mealType: MealType, placeKind: PlaceKind, placeName: String, placeUrl: String,
          note: String, items: [EditItem]) {
@@ -93,4 +95,14 @@ struct MealUpdate: Encodable, Sendable {
 struct MealStatusDTO: Decodable, Sendable {
     var id: String
     var status: MealStatus
+    var updatedAt: String?
+}
+
+extension EditItem {
+    /// 品目が成分表の食品1つだけなら、その食品コード（マイメニューの単位を探すのに使う）
+    var singleFoodCode: String? {
+        guard case .array(let list) = ingredients, list.count == 1,
+              case .object(let entry) = list[0], case .string(let code) = entry["foodCode"] else { return nil }
+        return code
+    }
 }

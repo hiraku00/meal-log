@@ -4,12 +4,15 @@ enum APIError: LocalizedError {
     case unauthorized
     case server(status: Int, message: String)
     case invalidResponse
+    /// 開いた後に、ほかの画面で直されていた（DESIGN §5.5）
+    case stale(String)
 
     var errorDescription: String? {
         switch self {
         case .unauthorized: "接続できません（トークンを確認してください）"
         case .server(let status, let message): message.isEmpty ? "サーバーのエラー（\(status)）" : message
         case .invalidResponse: "応答を読めませんでした"
+        case .stale(let message): message
         }
     }
 }
@@ -62,7 +65,11 @@ struct APIClient: Sendable {
         case 300..<400, 401, 403: throw APIError.unauthorized
         default:
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            throw APIError.server(status: status, message: body?["error"] as? String ?? "")
+            let message = body?["error"] as? String ?? ""
+            if status == 409, body?["code"] as? String == "stale" {
+                throw APIError.stale(message.isEmpty ? "ほかの画面で直されていました" : message)
+            }
+            throw APIError.server(status: status, message: message)
         }
     }
 

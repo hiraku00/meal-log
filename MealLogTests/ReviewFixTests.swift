@@ -34,6 +34,31 @@ struct ReviewFixTests {
         #expect(sent.contains(#""confirm":true"#))
     }
 
+    @Test func aStaleSaveIsToldApartFromOtherConflicts() {
+        let stale = Data(#"{"error":"ほかの画面で直されていました。","code":"stale"}"#.utf8)
+        #expect(throws: APIError.self) { try APIClient.check(status: 409, data: stale) }
+        do { try APIClient.check(status: 409, data: stale) } catch APIError.stale(let message) {
+            #expect(message == "ほかの画面で直されていました。")
+        } catch { Issue.record("stale として扱われなかった: \(error)") }
+        do { try APIClient.check(status: 409, data: Data(#"{"error":"解析中"}"#.utf8)) } catch APIError.server(let status, _) {
+            #expect(status == 409)
+        } catch { Issue.record("解析中の 409 が stale になった") }
+    }
+
+    @Test func theOpenedTimeIsSentOnlyWhenKnown() throws {
+        var update = MealUpdate(confirm: false, eatenAt: .now, mealType: .lunch, placeKind: .home, placeName: "", placeUrl: "", note: "", items: [])
+        #expect(!String(decoding: try JSONEncoder().encode(update), as: UTF8.self).contains("baseUpdatedAt"))
+        update.baseUpdatedAt = "2026-12-01T05:20:00.000Z"
+        #expect(String(decoding: try JSONEncoder().encode(update), as: UTF8.self).contains(#""baseUpdatedAt":"2026-12-01T05:20:00.000Z""#))
+    }
+
+    @Test func onlyAnItemMadeOfOneFoodHasUnits() throws {
+        let one = try JSONDecoder().decode(MealItemDTO.self, from: Data(#"{"id":"a","name":"ご飯","grams":150,"ingredients":[{"label":"めし","grams":150,"foodCode":"T01"}]}"#.utf8))
+        let two = try JSONDecoder().decode(MealItemDTO.self, from: Data(#"{"id":"b","name":"丼","grams":300,"ingredients":[{"label":"めし","grams":200,"foodCode":"T01"},{"label":"肉","grams":100,"foodCode":"T02"}]}"#.utf8))
+        #expect(EditItem(one).singleFoodCode == "T01")
+        #expect(EditItem(two).singleFoodCode == nil)
+    }
+
     @Test func onlyFinishedAnalysesNeedReview() {
         #expect(MealStatus.allReviewable == [.ready, .failed])
     }

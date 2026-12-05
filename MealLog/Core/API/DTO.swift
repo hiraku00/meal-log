@@ -105,6 +105,8 @@ struct MealDTO: Decodable, Identifiable, Sendable {
     var placeKind: String?
     var placeUrl: String?
     var notes: MealNotesDTO?
+    /// 最後に変わった時刻（dashboard の版によっては無い）。保存のときに送り返す（DESIGN §5.5）
+    var updatedAt: String?
 
     var kcal: Double { totals["kcal"] ?? 0 }
 }
