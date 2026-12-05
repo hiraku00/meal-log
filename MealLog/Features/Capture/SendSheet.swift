@@ -65,13 +65,16 @@ struct RecordSheet: View {
     @State private var place = PlaceValue(kind: .home)
     @State private var note = ""
     @State private var sent = false
+    /// カメラの「このまま送る」
+    @State private var sendAfterCamera = false
+    @State private var confirmingCancel = false
 
     private var type: MealType { chosenType ?? mealType }
     private var kind: PlaceKind { chosenKind ?? type.defaultPlaceKind }
     private var method: RecordMethod { request.method }
 
     private var cannotSend: Bool {
-        if sent || (kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil) { return true }
+        if sent || capture.isBusy || (kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil) { return true }
         if method.usesItems { return items.isEmpty || items.contains { !($0.grams > 0 && $0.grams <= 5000) } }
         return capture.photos.isEmpty
     }
@@ -121,7 +124,14 @@ struct RecordSheet: View {
             .navigationTitle(method.usesItems ? method.label : "記録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("やめる") {
+                        if hasDraft { confirmingCancel = true } else { dismiss() }
+                    }
+                    .confirmationDialog("撮った写真と選んだ物を捨てて閉じます", isPresented: $confirmingCancel, titleVisibility: .visible) {
+                        Button("捨てて閉じる", role: .destructive) { dismiss() }
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 Button { send() } label: { Text(method.usesItems ? "記録する" : "送る").frame(maxWidth: .infinity) }
@@ -132,7 +142,13 @@ struct RecordSheet: View {
             }
         }
         .sensoryFeedback(.success, trigger: sent)
-        .fullScreenCover(isPresented: $showCamera, onDismiss: useTakenAt) { CameraView(capture: capture) }
+        .fullScreenCover(isPresented: $showCamera, onDismiss: cameraClosed) {
+            // 写真の記録のときは、カメラから既定値のまま送れる
+            CameraView(capture: capture, send: method.usesItems ? nil : {
+                sendAfterCamera = true
+                showCamera = false
+            })
+        }
         .photosPicker(isPresented: $showLibrary, selection: $picked, maxSelectionCount: CaptureModel.maxPhotos, matching: .images, preferredItemEncoding: .current, photoLibrary: .shared())
         .onAppear {
             guard !started else { return }
@@ -148,7 +164,7 @@ struct RecordSheet: View {
                 let dates = await LibraryDate.of(items.compactMap(\.itemIdentifier))
                 for item in items {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        capture.add(data, fromCamera: false, libraryDate: item.itemIdentifier.flatMap { dates[$0] })
+                        await capture.add(data, fromCamera: false, libraryDate: item.itemIdentifier.flatMap { dates[$0] })
                     }
                 }
                 picked = []
@@ -156,7 +172,20 @@ struct RecordSheet: View {
             }
         }
         .onChange(of: eatenAt) { _, date in mealType = MealClock.defaultMealType(at: date) }
-        .interactiveDismissDisabled(!capture.photos.isEmpty || !items.isEmpty)
+        .interactiveDismissDisabled(hasDraft)
+    }
+
+    private var hasDraft: Bool { !capture.photos.isEmpty || capture.isBusy || !items.isEmpty }
+
+    private func cameraClosed() {
+        useTakenAt()
+        if sendAfterCamera {
+            sendAfterCamera = false
+            send()
+        } else if method == .camera, capture.photos.isEmpty, !capture.isBusy {
+            // 撮らずに閉じたら、記録の画面ごと閉じる（空の画面を残さない）
+            dismiss()
+        }
     }
 
     /// 写真に撮影時刻があれば、それを食べた時刻にする
@@ -165,6 +194,7 @@ struct RecordSheet: View {
     }
 
     private func send() {
+        guard !cannotSend else { return }
         var jpegs = capture.photos.map(\.output.jpeg)
         var takenAt = capture.photos.map { $0.output.takenAt.map(MealClock.iso) ?? "" }
         // 一覧で表示した画像は端末にあるので、圏外でも付けられる

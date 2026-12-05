@@ -7,36 +7,56 @@ final class FoodCatalog {
     static let shared = FoodCatalog()
     private static let checkedKey = "foods.checkedAt"
     private var export: FoodExportDTO?
+    /// 名前をあらかじめ正規化しておく（検索のたびに約2,500件を変換しない）
+    private var index: [Entry] = []
     private let file = URL.cachesDirectory.appending(path: "foods.json")
+
+    struct Entry: Sendable {
+        var food: FoodDTO
+        var folded: String
+    }
 
     func load(client: APIClient?) async throws {
         if export == nil, let data = try? Data(contentsOf: file) {
-            export = try? JSONDecoder().decode(FoodExportDTO.self, from: data)
+            await use(try? JSONDecoder().decode(FoodExportDTO.self, from: data))
         }
         let checked = UserDefaults.standard.object(forKey: Self.checkedKey) as? Date
         if export != nil, let checked, Date.now.timeIntervalSince(checked) < 86400 { return }
         guard let client else { return }
         if let data = try await client.foodsExport(version: export?.version) {
-            export = try JSONDecoder().decode(FoodExportDTO.self, from: data)
+            await use(try JSONDecoder().decode(FoodExportDTO.self, from: data))
             try? data.write(to: file, options: .atomic)
         }
         UserDefaults.standard.set(Date.now, forKey: Self.checkedKey)
     }
 
+    private func use(_ new: FoodExportDTO?) async {
+        guard let new else { return }
+        let foods = new.foods
+        index = await Task.detached(priority: .userInitiated) { Self.makeIndex(foods) }.value
+        export = new
+    }
+
     func search(_ term: String) -> [FoodDTO] {
-        Self.search(term, in: export?.foods ?? [])
+        Self.search(term, in: index)
+    }
+
+    nonisolated static func makeIndex(_ foods: [FoodDTO]) -> [Entry] {
+        foods.map { Entry(food: $0, folded: fold($0.name)) }
+    }
+
+    nonisolated static func search(_ term: String, in foods: [FoodDTO], limit: Int = 20) -> [FoodDTO] {
+        search(term, in: makeIndex(foods), limit: limit)
     }
 
     /// ひらがな・カタカナ、全角・半角を区別しない。自分の食品が先、短い名前が先（dashboard と同じ並び）
-    nonisolated static func search(_ term: String, in foods: [FoodDTO], limit: Int = 20) -> [FoodDTO] {
+    nonisolated static func search(_ term: String, in index: [Entry], limit: Int = 20) -> [FoodDTO] {
         let words = term.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
         guard !words.isEmpty else { return [] }
-        return Array(foods.filter { food in
-            let name = fold(food.name)
-            return words.allSatisfy { name.contains($0) }
-        }
-        .sorted { ($0.source == "custom" ? 0 : 1, $0.name.count, $0.code) < ($1.source == "custom" ? 0 : 1, $1.name.count, $1.code) }
-        .prefix(limit))
+        return Array(index.filter { entry in words.allSatisfy { entry.folded.contains($0) } }
+            .map(\.food)
+            .sorted { ($0.source == "custom" ? 0 : 1, $0.name.count, $0.code) < ($1.source == "custom" ? 0 : 1, $1.name.count, $1.code) }
+            .prefix(limit))
     }
 
     nonisolated static func fold(_ text: String) -> String {

@@ -15,6 +15,8 @@ final class AppModel {
     private(set) var errorMessage: String?
     private(set) var lastSuccessAt: Date?
     private(set) var serverAPIVersion: Int?
+    /// 送信待ちの保存先を開けなかった（いまの送信待ちは、アプリを閉じると消える）
+    private(set) var outboxStoreFailed = false
 
     let outbox: Outbox
     let watch = AnalysisWatch()
@@ -28,9 +30,18 @@ final class AppModel {
     private let cache = DayCache()
 
     init() {
-        // 送信待ちは消してはいけないデータ。開けないときに作り直したりしない
-        let container = try! ModelContainer(for: OutboxMeal.self)
+        // 送信待ちは消してはいけないデータ。開けないときも作り直さず（ファイルは残す）、
+        // その回だけ端末のメモリで動かして画面で知らせる。起動のたびに落ちて使えなくなるよりよい。
+        // OutboxMeal に項目を足すときは、必ず既定値を付ける（前の版の送信待ちを読めるように）
+        let container: ModelContainer
+        do {
+            container = try ModelContainer(for: OutboxMeal.self)
+        } catch {
+            container = try! ModelContainer(for: OutboxMeal.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            outboxStoreFailed = true
+        }
         outbox = Outbox(container: container)
+        PhotoCache.pruneInBackground()
         credentials = store.load()
         showCached()
         outbox.start { [store] in store.load() }

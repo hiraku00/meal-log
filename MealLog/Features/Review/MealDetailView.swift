@@ -19,6 +19,8 @@ struct MealDetailView: View {
     @State private var adding = false
     @State private var copying = false
     @State private var saved = false
+    @State private var confirmingLeave = false
+    @State private var confirmingReanalyze = false
 
     init(meal: MealDTO) {
         self.meal = meal
@@ -31,6 +33,8 @@ struct MealDetailView: View {
     }
 
     private var waiting: Bool { meal.status == .pending || meal.status == .analyzing }
+    /// 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
+    private var canAnalyze: Bool { !meal.photoIds.isEmpty }
     private var changed: Bool { dirty || !photos.isEmpty }
     private var badURL: Bool { place.kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil }
 
@@ -52,7 +56,7 @@ struct MealDetailView: View {
             }
             if !waiting {
                 itemSection
-                memoSection
+                if canAnalyze { memoSection }
                 Section("時刻・場所") {
                     DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
                         .environment(\.timeZone, MealClock.timeZone)
@@ -79,6 +83,18 @@ struct MealDetailView: View {
             }
         }
         .disabled(busy)
+        // 直したまま戻ると捨てることになるので、戻る前に確かめる（端からの払いも止まる）
+        .navigationBarBackButtonHidden(changed)
+        .toolbar {
+            if changed {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("戻る", systemImage: "chevron.backward") { confirmingLeave = true }
+                        .confirmationDialog("保存していない変更があります", isPresented: $confirmingLeave, titleVisibility: .visible) {
+                            Button("変更を捨てて戻る", role: .destructive) { dismiss() }
+                        }
+                }
+            }
+        }
         .navigationTitle("\(meal.mealType.label) \(MealClock.timeLabel(meal.eatenAt))")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -211,12 +227,19 @@ struct MealDetailView: View {
         Section("メモ（解析のヒント）") {
             TextField("例: ご飯大盛り。半分残した", text: $memo, axis: .vertical)
             Button(memo == meal.note ? "もう一度解析する" : "メモを反映して解析し直す") {
-                let note = String(memo.prefix(300))
-                run { try await $0.reanalyze(id: meal.id, note: note) } after: {
-                    model.watch.add([meal.id])
-                }
+                if dirty { confirmingReanalyze = true } else { reanalyze() }
+            }
+            .confirmationDialog("直した品目・時刻・場所は保存されず、解析の結果に置き換わります", isPresented: $confirmingReanalyze, titleVisibility: .visible) {
+                Button("解析し直す", role: .destructive) { reanalyze() }
             }
             Text("解析し直すと、直した品目は置き換わります").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func reanalyze() {
+        let note = String(memo.prefix(300))
+        run { try await $0.reanalyze(id: meal.id, note: note) } after: {
+            model.watch.add([meal.id])
         }
     }
 

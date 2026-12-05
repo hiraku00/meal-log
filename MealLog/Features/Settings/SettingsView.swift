@@ -44,7 +44,7 @@ struct DeviceStatusView: View {
                 if let expiration {
                     let days = DeviceSchedule.days(until: expiration)
                     LabeledContent("証明書の有効期限", value: "\(expiration.formatted(.dateTime.month().day()))（あと\(days)日）")
-                        .foregroundStyle(days < 2 ? Color.red : Color.primary)
+                        .foregroundStyle(days <= 2 ? Color.red : Color.primary)
                 } else {
                     LabeledContent("証明書の有効期限", value: "分かりません")
                 }
