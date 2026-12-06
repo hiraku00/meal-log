@@ -44,16 +44,26 @@ struct HistorySections: View {
     @State private var message: String?
     /// 画像を差し替えたら取り直す
     @State private var reload = 0
+    /// 選んだタブ。nil は記録する食事に合わせる、空は全部の食事
+    @State private var tab: String?
 
+    private var type: String { tab ?? mealType.rawValue }
+    private var typeLabel: String { MealType(rawValue: type)?.label ?? "すべて" }
     private var query: String { term.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         Section("履歴・検索") {
-            TextField("探す（例: ガパオ、ご飯）。空ならこの食事によく食べる物", text: $term)
+            TextField("探す（例: ガパオ、ご飯）。空ならよく食べる物", text: $term)
+            Picker("履歴の食事", selection: Binding(get: { type }, set: { tab = $0 })) {
+                ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                Text("すべて").tag("")
+            }
+            .pickerStyle(.segmented)
             if let message { Text(message).foregroundStyle(.red) }
         }
-        .task(id: "\(mealType.rawValue)|\(query)|\(reload)") { await load() }
-        Section(query.isEmpty ? "よく食べる物（\(mealType.label)・過去60日）" : "履歴（過去60日）") {
+        .task(id: "\(type)|\(query)|\(reload)") { await load() }
+        .onChange(of: mealType) { tab = nil }
+        Section("\(query.isEmpty ? "よく食べる物" : "履歴")（\(typeLabel)・過去60日）") {
             if let history {
                 if history.isEmpty { Text("見つかりません").foregroundStyle(.secondary) }
                 ForEach(history) { item in
@@ -133,8 +143,7 @@ struct HistorySections: View {
             message = "成分表を取れませんでした: \(error.localizedDescription)"
         }
         foods = FoodCatalog.shared.search(query)
-        // 検索語があるときは、食事の種類を問わない（web と同じ）
-        let type = query.isEmpty ? mealType.rawValue : ""
+        let type = type
         let key = "\(type)|\(query)"
         if let cached = cache[key] {
             history = cached
