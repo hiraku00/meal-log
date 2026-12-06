@@ -20,7 +20,6 @@ struct MealDetailView: View {
     @State private var copying = false
     @State private var saved = false
     @State private var confirmingLeave = false
-    @State private var confirmingReanalyze = false
     @State private var showsWhenWhere = false
     /// 保存しようとしたら、開いた後にほかの画面（Web など）で直されていた
     @State private var staleConflict = false
@@ -58,7 +57,7 @@ struct MealDetailView: View {
             }
             // 解析が聞いてきたことは、いちばん上で、その場で答えられるようにする
             if meal.status == .ready, canAnalyze, let questions = meal.notes?.questions, !questions.isEmpty {
-                QuestionSection(questions: questions, needsConfirm: dirty || !photos.isEmpty) { answers, extra in
+                QuestionSection(questions: questions) { answers, extra in
                     reanalyze(answers: answers, extra: extra)
                 }
             }
@@ -139,7 +138,10 @@ struct MealDetailView: View {
                 }
             }
             .padding()
+            .background(.bar)
         }
+        // 下の「保存・確定」と、タブの「撮る」が重ならないように、詳細ではタブを隠す
+        .toolbar(.hidden, for: .tabBar)
         .onChange(of: eatenAt) { dirty = true }
         .onChange(of: mealType) { dirty = true }
         .onChange(of: place) { dirty = true }
@@ -187,11 +189,19 @@ struct MealDetailView: View {
                                 } else {
                                     MealPhoto(id: photoId)
                                 }
+                                // 消す・1枚だけ残すは1回で効かせる（保存まで反映せず、「写真の変更を取り消す」で戻せるので、確認は出さない）
                                 if !waiting {
-                                    OnePhotoMenu(done: { photos.replace(photoId, with: $0) }, extra: photoActions(photoId)) {
-                                        Text("差し替え・消す")
+                                    HStack(spacing: 14) {
+                                        OnePhotoMenu(done: { photos.replace(photoId, with: $0) }) {
+                                            Text("差し替え")
+                                        }
+                                        Button("消す", role: .destructive) { photos.remove(photoId) }
+                                        if meal.photoIds.count > 1 {
+                                            Button("これだけ残す") { photos.keepOnly(photoId, of: meal.photoIds) }
+                                        }
                                     }
                                     .buttonStyle(.borderless)
+                                    .font(.callout)
                                 }
                             }
                         }
@@ -216,16 +226,6 @@ struct MealDetailView: View {
         } footer: {
             if !waiting { Text("写真の変更は「保存」か「確定」で反映します。反映した後は元に戻せません。") }
         }
-    }
-
-    private func photoActions(_ photoId: String) -> [(title: String, role: ButtonRole?, action: () -> Void)] {
-        var actions: [(title: String, role: ButtonRole?, action: () -> Void)] = [
-            ("この写真を消す", .destructive, { photos.remove(photoId) })
-        ]
-        if meal.photoIds.count > 1 {
-            actions.append(("この1枚だけ残す", .destructive, { photos.keepOnly(photoId, of: meal.photoIds) }))
-        }
-        return actions
     }
 
     private var itemSection: some View {
@@ -286,13 +286,8 @@ struct MealDetailView: View {
             }
             // 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
             if canAnalyze {
-                Button(memoChanged ? "メモを反映して解析し直す" : "もう一度解析する") {
-                    if dirty || !photos.isEmpty { confirmingReanalyze = true } else { reanalyze() }
-                }
-                .confirmationDialog("直した品目・時刻・場所・写真は保存されず、解析の結果に置き換わります", isPresented: $confirmingReanalyze, titleVisibility: .visible) {
-                    Button("解析し直す", role: .destructive) { reanalyze() }
-                }
-                Text("解析し直すと、直した品目は置き換わります").font(.caption).foregroundStyle(.secondary)
+                Button(memoChanged ? "メモを反映して解析し直す" : "もう一度解析する") { reanalyze() }
+                Text("解析し直すと、品目は解析の結果に置き換わります（写真の変更は先に送ります）").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
