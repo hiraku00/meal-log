@@ -301,7 +301,8 @@ struct MealRow: View {
 
     private var title: String {
         let names = meal.items.map(\.name).joined(separator: "・")
-        return names.isEmpty ? (meal.note.isEmpty ? meal.status.label : meal.note) : names
+        // メモは解析のための長い文になるので、一覧には出さない（詳細で見る）
+        return names.isEmpty ? meal.status.label : names
     }
 
     var body: some View {

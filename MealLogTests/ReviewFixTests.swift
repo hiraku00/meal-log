@@ -4,6 +4,18 @@ import Testing
 
 /// 全体の見直し（A・B1・B2）で直したところ
 struct ReviewFixTests {
+    @Test func answersCombineYesNoAndAWordAndSkipUnansweredQuestions() {
+        let questions = ["ご飯は全部食べましたか?", "肉は鶏肉でしたか?", "ソースは使いましたか?"]
+        let answers = QuestionAnswer.compose(questions: questions, choices: [questions[0]: "はい", questions[1]: "いいえ"], texts: [questions[1]: " 豚 ", questions[2]: "  "])
+        #expect(answers == [QuestionAnswer(question: questions[0], answer: "はい"), QuestionAnswer(question: questions[1], answer: "いいえ、豚")])
+    }
+
+    @Test func extraIsAddedToTheEndOfTheMemo() {
+        #expect(QuestionAnswer.memo("汁は残した。", adding: " ソースは\n小皿1杯 ") == "汁は残した。ソースは 小皿1杯")
+        #expect(QuestionAnswer.memo("", adding: "ソースなし") == "ソースなし")
+        #expect(QuestionAnswer.memo("汁は残した", adding: "  ") == "汁は残した")
+    }
+
     @Test func photoCacheDropsTheOldestFilesOverTheLimit() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "prune-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

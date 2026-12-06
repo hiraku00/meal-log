@@ -26,7 +26,6 @@ struct MealDetailView: View {
     @State private var staleConflict = false
     @State private var lastConfirm = false
     @State private var showsNutrients = false
-    @FocusState private var memoFocused: Bool
 
     init(meal: MealDTO) {
         self.meal = meal
@@ -57,24 +56,10 @@ struct MealDetailView: View {
                     if waiting { Text("Mac で解析中です。終わると直せます。").foregroundStyle(.secondary) }
                 }
             }
-            if let questions = meal.notes?.questions, !questions.isEmpty {
-                Section("確かめたいこと") {
-                    ForEach(questions, id: \.self) { question in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(question)
-                            if !waiting {
-                                HStack {
-                                    if !items.isEmpty {
-                                        Button("半分だった") { halveAll() }
-                                    }
-                                    Button("メモで答える") { answer(question) }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                        }
-                    }
-                    Text("量を直すか、メモに答えを書いて解析し直してください").font(.caption).foregroundStyle(.secondary)
+            // 解析が聞いてきたことは、いちばん上で、その場で答えられるようにする
+            if meal.status == .ready, canAnalyze, let questions = meal.notes?.questions, !questions.isEmpty {
+                QuestionSection(questions: questions, needsConfirm: dirty || !photos.isEmpty) { answers, extra in
+                    reanalyze(answers: answers, extra: extra)
                 }
             }
             if !waiting {
@@ -284,13 +269,6 @@ struct MealDetailView: View {
         dirty = true
     }
 
-    /// 質問をメモに書き足す（答えを続けて書いて、解析し直してもらう）
-    private func answer(_ question: String) {
-        let line = "\(question) → "
-        memo = memo.isEmpty ? line : "\(memo)\n\(line)"
-        memoFocused = true
-    }
-
     private var nutrientTotals: [String: Double] {
         Dictionary(uniqueKeysWithValues: NutrientInfo.all.map { info in (info.key, items.reduce(0) { $0 + $1.value(info.key) }) })
     }
@@ -298,7 +276,14 @@ struct MealDetailView: View {
     private var memoSection: some View {
         Section(canAnalyze ? "メモ（解析のヒント）" : "メモ") {
             TextField("例: ご飯大盛り。半分残した", text: $memo, axis: .vertical)
-                .focused($memoFocused)
+            if let answers = meal.answers, !answers.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("確かめたことへの答え").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(answers, id: \.question) { entry in
+                        Text("\(entry.question) → \(entry.answer)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             // 写真の無い記録（マイメニュー・履歴から）は解析できない（サーバーが断る）
             if canAnalyze {
                 Button(memoChanged ? "メモを反映して解析し直す" : "もう一度解析する") {
@@ -325,9 +310,10 @@ struct MealDetailView: View {
         return "\(mealType.label)・\(time)・\(where_)"
     }
 
-    private func reanalyze() {
-        let note = String(memo.prefix(300))
-        run { try await $0.reanalyze(id: meal.id, note: note) } after: {
+    /// answers・extra: 「確かめたいこと」への答えと、ほかに伝えること（メモの終わりに足す）
+    private func reanalyze(answers: [QuestionAnswer] = [], extra: String = "") {
+        let note = QuestionAnswer.memo(memo, adding: extra)
+        run { try await $0.reanalyze(id: meal.id, note: note, answers: answers) } after: {
             model.watch.add([meal.id])
         }
     }
