@@ -3,14 +3,11 @@ import SwiftUI
 /// 解析の「確かめたいこと」に、その場で答える。問いごとに はい・いいえ と ひとこと（両方使える）、任意で ほかに伝えること
 struct QuestionSection: View {
     let questions: [String]
-    /// 直した品目・写真があれば、解析の結果に置き換わることを先に確かめる
-    let needsConfirm: Bool
     let send: (_ answers: [QuestionAnswer], _ extra: String) -> Void
 
     @State private var choices: [String: String] = [:]
     @State private var texts: [String: String] = [:]
     @State private var extra = ""
-    @State private var confirming = false
 
     private var answers: [QuestionAnswer] { QuestionAnswer.compose(questions: questions, choices: choices, texts: texts) }
 
@@ -31,16 +28,14 @@ struct QuestionSection: View {
                 .padding(.vertical, 2)
             }
             TextField("ほかに伝えること（任意・メモに足します）", text: $extra, axis: .vertical)
+            // 押したらすぐ送る（答えることが解析し直すことなので、確認は挟まない）
             Button {
-                if needsConfirm { confirming = true } else { send(answers, extra) }
+                send(answers, extra)
             } label: {
                 Label("答えて解析し直す", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(answers.isEmpty)
-            .confirmationDialog("直した品目・時刻・場所・写真は保存されず、解析の結果に置き換わります", isPresented: $confirming, titleVisibility: .visible) {
-                Button("答えて解析し直す", role: .destructive) { send(answers, extra) }
-            }
         } header: {
             Text("確かめたいこと")
         } footer: {
