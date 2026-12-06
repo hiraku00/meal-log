@@ -123,8 +123,11 @@ struct APIClient: Sendable {
         try await json("PUT", "api/meals/\(id)", body: try JSONEncoder().encode(update))
     }
 
-    func reanalyze(id: String, note: String) async throws {
-        try await json("POST", "api/meals/\(id)", body: try JSONSerialization.data(withJSONObject: ["action": "reanalyze", "note": note]))
+    /// answers: 「確かめたいこと」への答え（メモとは別に、前の答えへ足される）
+    func reanalyze(id: String, note: String, answers: [QuestionAnswer] = []) async throws {
+        var body: [String: Any] = ["action": "reanalyze", "note": note]
+        if !answers.isEmpty { body["answers"] = answers.map { ["question": $0.question, "answer": $0.answer] } }
+        try await json("POST", "api/meals/\(id)", body: try JSONSerialization.data(withJSONObject: body))
     }
 
     func deleteMeal(id: String) async throws {

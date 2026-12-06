@@ -107,6 +107,8 @@ struct MealDTO: Decodable, Identifiable, Sendable {
     var placeKind: String?
     var placeUrl: String?
     var notes: MealNotesDTO?
+    /// 「確かめたいこと」への本人の答え（dashboard の版によっては無い）
+    var answers: [QuestionAnswer]?
     /// 最後に変わった時刻（dashboard の版によっては無い）。保存のときに送り返す（DESIGN §5.5）
     var updatedAt: String?
 
