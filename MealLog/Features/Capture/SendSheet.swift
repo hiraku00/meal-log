@@ -81,64 +81,71 @@ struct RecordSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if method == .menu { MenuSection(menus: model.model?.menus ?? [], mealType: type, menuId: $menuId, items: $items) }
-                if method == .history { HistorySections(mealType: type, items: $items) }
-                if method.usesItems { PickedSection(items: $items) }
-                Section {
-                    if !capture.photos.isEmpty { PhotoStrip(capture: capture).listRowInsets(EdgeInsets()) }
-                    ForEach(Array(capture.photos.enumerated()), id: \.element.id) { index, photo in
-                        if let date = photo.output.takenAt {
-                            Button("\(index + 1)枚目の時刻 \(date.formatted(.dateTime.month().day().hour().minute())) を使う") { eatenAt = date }
-                                .font(.callout)
-                        } else {
-                            Text("\(index + 1)枚目は撮影時刻が読めません").font(.callout).foregroundStyle(.secondary)
+            ScrollViewReader { proxy in
+                Form {
+                    if method == .menu { MenuSection(menus: model.model?.menus ?? [], mealType: type, menuId: $menuId, items: $items) }
+                    if method == .history { HistorySections(mealType: type, items: $items) }
+                    if method.usesItems { PickedSection(items: $items) }
+                    Section {
+                        if !capture.photos.isEmpty { PhotoStrip(capture: capture).listRowInsets(EdgeInsets()) }
+                        ForEach(Array(capture.photos.enumerated()), id: \.element.id) { index, photo in
+                            if let date = photo.output.takenAt {
+                                Button("\(index + 1)枚目の時刻 \(date.formatted(.dateTime.month().day().hour().minute())) を使う") { eatenAt = date }
+                                    .font(.callout)
+                            } else {
+                                Text("\(index + 1)枚目は撮影時刻が読めません").font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                        Button("撮る", systemImage: "camera") { showCamera = true }.disabled(capture.isFull)
+                        PhotosPicker(selection: $picked, maxSelectionCount: max(CaptureModel.maxPhotos - capture.photos.count, 1), matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
+                            Label("写真から", systemImage: "photo.on.rectangle")
+                        }
+                        .disabled(capture.isFull)
+                        if method.usesItems {
+                            Text(capture.photos.isEmpty && items.contains { $0.picture != nil } ? "写真を付けなければ、履歴の画像を付けます" : "写真は任意です（記録に残すだけで、解析しません）")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let message = capture.message { Text(message).foregroundStyle(.red) }
+                    }
+                    Section {
+                        Picker("食事", selection: Binding(get: { type }, set: { chosenType = $0 })) {
+                            ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
+                            .environment(\.timeZone, MealClock.timeZone)
+                        Picker("場所", selection: Binding(get: { kind }, set: { chosenKind = $0 })) {
+                            ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if kind == .out { PlaceFields(value: $place) }
+                        TextField("メモ（任意）例: 半分残した", text: $note)
+                    }
+                }
+                .navigationTitle(method.usesItems ? method.label : "記録")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("やめる") {
+                            if hasDraft { confirmingCancel = true } else { dismiss() }
+                        }
+                        .confirmationDialog("撮った写真と選んだ物を捨てて閉じます", isPresented: $confirmingCancel, titleVisibility: .visible) {
+                            Button("捨てて閉じる", role: .destructive) { dismiss() }
                         }
                     }
-                    Button("撮る", systemImage: "camera") { showCamera = true }.disabled(capture.isFull)
-                    PhotosPicker(selection: $picked, maxSelectionCount: max(CaptureModel.maxPhotos - capture.photos.count, 1), matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
-                        Label("写真から", systemImage: "photo.on.rectangle")
-                    }
-                    .disabled(capture.isFull)
-                    if method.usesItems {
-                        Text(capture.photos.isEmpty && items.contains { $0.picture != nil } ? "写真を付けなければ、履歴の画像を付けます" : "写真は任意です（記録に残すだけで、解析しません）")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let message = capture.message { Text(message).foregroundStyle(.red) }
                 }
-                Section {
-                    Picker("食事", selection: Binding(get: { type }, set: { chosenType = $0 })) {
-                        ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0) }
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 8) {
+                        if method.usesItems {
+                            PickedBar(items: items) { withAnimation { proxy.scrollTo(PickedSection.anchor, anchor: .top) } }
+                        }
+                        Button { send() } label: { Text(method.usesItems ? "記録する" : "送る").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .disabled(cannotSend)
                     }
-                    .pickerStyle(.segmented)
-                    DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
-                        .environment(\.timeZone, MealClock.timeZone)
-                    Picker("場所", selection: Binding(get: { kind }, set: { chosenKind = $0 })) {
-                        ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    if kind == .out { PlaceFields(value: $place) }
-                    TextField("メモ（任意）例: 半分残した", text: $note)
-                }
-            }
-            .navigationTitle(method.usesItems ? method.label : "記録")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") {
-                        if hasDraft { confirmingCancel = true } else { dismiss() }
-                    }
-                    .confirmationDialog("撮った写真と選んだ物を捨てて閉じます", isPresented: $confirmingCancel, titleVisibility: .visible) {
-                        Button("捨てて閉じる", role: .destructive) { dismiss() }
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button { send() } label: { Text(method.usesItems ? "記録する" : "送る").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(cannotSend)
                     .padding()
+                }
             }
         }
         .sensoryFeedback(.success, trigger: sent)

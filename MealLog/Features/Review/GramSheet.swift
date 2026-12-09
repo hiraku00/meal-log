@@ -94,20 +94,26 @@ struct AddFoodSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                HistorySections(mealType: mealType, items: $items)
-                PickedSection(items: $items)
-            }
-            .navigationTitle("食べたものを足す")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("足す") {
-                        add(items.map { EditItem(adding: $0) })
-                        dismiss()
+            ScrollViewReader { proxy in
+                Form {
+                    HistorySections(mealType: mealType, items: $items)
+                    PickedSection(items: $items)
+                }
+                .safeAreaInset(edge: .bottom) {
+                    PickedBar(items: items) { withAnimation { proxy.scrollTo(PickedSection.anchor, anchor: .top) } }
+                        .padding()
+                }
+                .navigationTitle("食べたものを足す")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("足す") {
+                            add(items.map { EditItem(adding: $0) })
+                            dismiss()
+                        }
+                        .disabled(items.isEmpty)
                     }
-                    .disabled(items.isEmpty)
                 }
             }
         }
