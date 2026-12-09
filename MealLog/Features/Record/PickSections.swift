@@ -46,6 +46,11 @@ struct HistorySections: View {
     @State private var reload = 0
     /// 選んだタブ。nil は記録する食事に合わせる、空は全部の食事
     @State private var tab: String?
+    /// 一覧を全部出すか。最初は少しだけ出して、選んだ物と入力が埋もれないようにする
+    @State private var showAll = false
+
+    /// 最初に出す件数
+    static let shortCount = 8
 
     private var type: String { tab ?? mealType.rawValue }
     private var typeLabel: String { MealType(rawValue: type)?.label ?? "すべて" }
@@ -63,10 +68,12 @@ struct HistorySections: View {
         }
         .task(id: "\(type)|\(query)|\(reload)") { await load() }
         .onChange(of: mealType) { tab = nil }
+        .onChange(of: "\(type)|\(query)") { showAll = false }
         Section("\(query.isEmpty ? "よく食べる物" : "履歴")（\(typeLabel)・過去60日）") {
             if let history {
                 if history.isEmpty { Text("見つかりません").foregroundStyle(.secondary) }
-                ForEach(history) { item in
+                let shown = showAll ? history : Array(history.prefix(Self.shortCount))
+                ForEach(shown) { item in
                     HStack {
                         OnePhotoMenu(done: { setImage(item.name, $0) }) { HistoryThumbnail(picture: item.picture) }
                             .buttonStyle(.borderless)
@@ -74,6 +81,12 @@ struct HistorySections: View {
                         row(item.name, detail: "\(Int(item.grams.rounded()))g・\(item.count)回", kcal: (item.per100["kcal"] ?? 0) * item.grams / 100,
                             source: .past(itemId: item.itemId), grams: item.grams, per100: item.per100, picture: item.picture)
                             .buttonStyle(.borderless)
+                    }
+                }
+                if history.count > Self.shortCount {
+                    Button(showAll ? "少なくする" : "もっと見る（あと\(history.count - Self.shortCount)件）",
+                           systemImage: showAll ? "chevron.up" : "chevron.down") {
+                        withAnimation { showAll.toggle() }
                     }
                 }
             } else {
@@ -196,6 +209,36 @@ struct PickedSection: View {
                 Text("合計 \(Int(total("kcal").rounded()))kcal　P\(Int(total("protein").rounded()))　F\(Int(total("fat").rounded()))　C\(Int(total("carbs").rounded()))")
                     .font(.headline)
             }
+            .id(Self.anchor)
+        }
+    }
+
+    /// 下の帯から飛ぶ先
+    static let anchor = "picked"
+}
+
+/// 画面の下に出す、選んだ物の帯。押すと量を直すところへ飛ぶ
+struct PickedBar: View {
+    let items: [PickedItem]
+    let jump: () -> Void
+
+    var body: some View {
+        if !items.isEmpty {
+            Button(action: jump) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("選んだ物 \(items.count)品・\(Int(items.reduce(0) { $0 + $1.value("kcal") }.rounded()))kcal").font(.subheadline.bold())
+                        Text(items.map(\.name).joined(separator: "、")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Label("量を直す", systemImage: "chevron.down").font(.caption)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: .rect(cornerRadius: 10))
+            }
+            .tint(.primary)
+            .accessibilityHint("選んだ物の量を直すところへ移る")
         }
     }
 }
