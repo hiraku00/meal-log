@@ -28,6 +28,12 @@ final class AppModel {
     private var polling: Task<Void, Never>?
     private let store = CredentialStore()
     private let cache = DayCache()
+    /// 取り直しの番号。古い応答で、新しい応答を上書きしない
+    private var refreshSeq = 0
+    private var latestSeq: [String: Int] = [:]
+    private var activeRefreshes = 0
+    /// 走っている取り直し（同じ日の「古ければ取る」は、これを待つ）
+    private var inflight: (day: String, seq: Int, task: Task<Void, Never>)?
 
     init() {
         // 送信待ちは消してはいけないデータ。開けないときも作り直さず（ファイルは残す）、
@@ -151,17 +157,40 @@ final class AppModel {
 
     func refreshIfStale(maxAge: TimeInterval = 60) async {
         if let fetchedAt, Date.now.timeIntervalSince(fetchedAt) < maxAge { return }
+        // いま取っている途中なら、もう1回は送らずに、それを待つ
+        if let inflight, inflight.day == day {
+            await inflight.task.value
+            return
+        }
         await refresh()
     }
 
     /// 表示中の日を1回だけ取る。失敗しても自動で繰り返さない。
+    /// 変えた後に呼ばれることがあるので、走っている取り直しがあっても、待たずに新しく取る
     func refresh() async {
         guard let client else { return }
         let target = day
+        refreshSeq += 1
+        let seq = refreshSeq
+        latestSeq[target] = seq
+        let task = Task { await fetch(target, seq: seq, client: client) }
+        inflight = (target, seq, task)
+        // 呼んだ側が取り消したら（引っぱって更新の画面を離れたなど）、通信も止める
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        if inflight?.seq == seq { inflight = nil }
+    }
+
+    private func fetch(_ target: String, seq: Int, client: APIClient) async {
+        activeRefreshes += 1
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            activeRefreshes -= 1
+            isLoading = activeRefreshes > 0
+        }
         do {
             let response = try await client.day(target)
+            // 同じ日を後から取り直していれば、そちらに任せる（古い応答で上書きしない）
+            guard latestSeq[target] == seq else { return }
             cache.save(response.data, day: target)
             lastSuccessAt = .now
             serverAPIVersion = response.apiVersion
@@ -174,7 +203,7 @@ final class AppModel {
             startPolling()
         } catch is CancellationError {
         } catch {
-            guard target == day else { return }
+            guard latestSeq[target] == seq, target == day else { return }
             errorMessage = error.localizedDescription
         }
     }

@@ -59,7 +59,6 @@ struct RecordSheet: View {
     @State private var menuId: String?
     @State private var picked: [PhotosPickerItem] = []
     @State private var eatenAt = Date.now
-    @State private var mealType = MealClock.defaultMealType(at: .now)
     @State private var chosenType: MealType?
     @State private var chosenKind: PlaceKind?
     @State private var place = PlaceValue(kind: .home)
@@ -69,7 +68,8 @@ struct RecordSheet: View {
     @State private var sendAfterCamera = false
     @State private var confirmingCancel = false
 
-    private var type: MealType { chosenType ?? mealType }
+    /// 最初は頼まれた食事。時刻を変えても追いかけない（選んだ枠に記録する）
+    private var type: MealType { chosenType ?? request.mealType }
     private var kind: PlaceKind { chosenKind ?? type.defaultPlaceKind }
     private var method: RecordMethod { request.method }
 
@@ -160,7 +160,6 @@ struct RecordSheet: View {
         .onAppear {
             guard !started else { return }
             started = true
-            chosenType = request.mealType
             eatenAt = request.initialDate()
             showCamera = method == .camera
             showLibrary = method == .library
@@ -178,7 +177,6 @@ struct RecordSheet: View {
                 useTakenAt()
             }
         }
-        .onChange(of: eatenAt) { _, date in mealType = MealClock.defaultMealType(at: date) }
         .interactiveDismissDisabled(hasDraft)
     }
 
