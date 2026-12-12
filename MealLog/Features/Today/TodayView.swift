@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 struct TodayView: View {
@@ -146,11 +147,12 @@ struct TodayView: View {
         }
     }
 
-    /// 通知から開く。手元に無ければ1回だけ取り直し、それでも無ければ（消された・確定したなど）確認待ちの一覧にする
+    /// 通知から開く。手元に無ければ1回だけ取り直し、それでも無ければ（消された・確定したなど）確認待ちの一覧にする。
+    /// 今日へ移ったときの取り直しが走っていれば、もう1回は送らずにそれを待つ
     private func open(meal id: String) {
         func known() -> Bool { model.model.map { ($0.meals + $0.inbox).contains { $0.id == id } } ?? false }
         Task {
-            if !known() { await model.refresh() }
+            if !known() { await model.refreshIfStale(maxAge: 0) }
             path = known() ? [id] : ["inbox"]
         }
     }
@@ -360,6 +362,7 @@ struct OutboxRow: View {
     @Environment(AppModel.self) private var model
     let item: OutboxMeal
     @State private var confirming = false
+    @State private var thumbnail: UIImage?
 
     private var status: String {
         switch item.stateValue {
@@ -371,7 +374,7 @@ struct OutboxRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let file = model.outbox.thumbnailFile(item), let image = UIImage(contentsOfFile: file.path()) {
+            if let image = thumbnail {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(width: 56, height: 56)
                     .clipShape(.rect(cornerRadius: 8))
@@ -393,6 +396,25 @@ struct OutboxRow: View {
         .confirmationDialog("送っていない記録と写真を消します。元に戻せません。", isPresented: $confirming, titleVisibility: .visible) {
             Button("消す", role: .destructive) { model.outbox.discard(item) }
         }
+        // 送る写真は長辺1568px。描き直しのたびに読まないよう、縮小した画像を1回だけ作る
+        .task(id: item.clientRequestId) {
+            guard let file = model.outbox.thumbnailFile(item) else { return }
+            thumbnail = await Task.detached(priority: .utility) { PhotoThumbnail.make(file, maxPixel: 168) }.value
+        }
+    }
+}
+
+/// ファイルから、縮小した画像だけを読む（元の大きさでは展開しない）
+enum PhotoThumbnail {
+    nonisolated static func make(_ file: URL, maxPixel: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+              ] as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: image)
     }
 }
 

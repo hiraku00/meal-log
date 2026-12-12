@@ -32,14 +32,16 @@ struct CredentialStore {
         return try? JSONDecoder().decode(Credentials.self, from: data)
     }
 
+    /// 上書きする。先に消すと、入れるのに失敗したとき前の接続情報まで無くなるので、消さない
     func save(_ credentials: Credentials) throws {
-        let data = try JSONEncoder().encode(credentials)
-        SecItemDelete(query as CFDictionary)
-        let attributes = query.merging([
-            kSecValueData as String: data,
+        let values: [String: Any] = [
+            kSecValueData as String: try JSONEncoder().encode(credentials),
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]) { $1 }
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        ]
+        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(values) { $1 } as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
 }
