@@ -100,6 +100,7 @@ struct RecordSheet: View {
                                 Text("\(index + 1)枚目は撮影時刻が読めません").font(.callout).foregroundStyle(.secondary)
                             }
                         }
+                        if capture.loading > 0 { ProgressView("写真を読み込んでいます…") }
                         Button("撮る", systemImage: "camera") { showCamera = true }.disabled(capture.isFull)
                         PhotosPicker(selection: $picked, maxSelectionCount: max(CaptureModel.maxPhotos - capture.photos.count, 1), matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
                             Label("写真から", systemImage: "photo.on.rectangle")
@@ -170,14 +171,24 @@ struct RecordSheet: View {
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
+            picked = []
+            capture.message = nil
+            // 読み終わるまで「記録する」「送る」を押せないようにする（写真が抜けたまま送らない）
+            capture.loading += items.count
             Task {
                 let dates = await LibraryDate.of(items.compactMap(\.itemIdentifier))
                 for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        await capture.add(data, fromCamera: false, libraryDate: item.itemIdentifier.flatMap { dates[$0] })
+                    do {
+                        if let data = try await item.loadTransferable(type: Data.self) {
+                            await capture.add(data, fromCamera: false, libraryDate: item.itemIdentifier.flatMap { dates[$0] })
+                        } else {
+                            capture.message = "写真を読み込めませんでした"
+                        }
+                    } catch {
+                        capture.message = "写真を読み込めませんでした: \(error.localizedDescription)"
                     }
+                    capture.loading -= 1
                 }
-                picked = []
                 useTakenAt()
             }
         }
