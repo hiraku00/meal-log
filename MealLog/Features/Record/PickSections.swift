@@ -79,7 +79,7 @@ struct HistorySections: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel("\(item.name)の画像を変える")
                         row(item.name, detail: "\(Int(item.grams.rounded()))g・\(item.count)回", kcal: (item.per100["kcal"] ?? 0) * item.grams / 100,
-                            source: .past(itemId: item.itemId), grams: item.grams, per100: item.per100, picture: item.picture)
+                            source: .past(itemId: item.itemId), grams: item.grams, per100: item.per100, picture: item.picture, place: item.place)
                             .buttonStyle(.borderless)
                     }
                 }
@@ -104,13 +104,13 @@ struct HistorySections: View {
         }
     }
 
-    private func row(_ name: String, detail: String, kcal: Double, source: PickedItem.Source, grams: Double, per100: [String: Double], picture: Picture? = nil) -> some View {
+    private func row(_ name: String, detail: String, kcal: Double, source: PickedItem.Source, grams: Double, per100: [String: Double], picture: Picture? = nil, place: PlaceValue? = nil) -> some View {
         let picked = items.contains { $0.source == source }
         return Button {
             if picked {
                 items.removeAll { $0.source == source }
             } else {
-                items.append(PickedItem(source: source, name: name, grams: grams, per100: per100, picture: picture))
+                items.append(PickedItem(source: source, name: name, grams: grams, per100: per100, picture: picture, place: place))
             }
         } label: {
             HStack {

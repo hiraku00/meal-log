@@ -62,6 +62,8 @@ struct RecordSheet: View {
     @State private var chosenType: MealType?
     @State private var chosenKind: PlaceKind?
     @State private var place = PlaceValue(kind: .home)
+    /// 履歴から自動で入れた店名・URL。手で直していなければ、選び直しに合わせて入れ替える
+    @State private var filledPlace = PlaceValue(kind: .home)
     @State private var note = ""
     @State private var sent = false
     /// カメラの「このまま送る」
@@ -70,7 +72,9 @@ struct RecordSheet: View {
 
     /// 最初は頼まれた食事。時刻を変えても追いかけない（選んだ枠に記録する）
     private var type: MealType { chosenType ?? request.mealType }
-    private var kind: PlaceKind { chosenKind ?? type.defaultPlaceKind }
+    /// 最初に選んだ履歴の品目を、前に記録した場所
+    private var previousPlace: PlaceValue? { items.lazy.compactMap(\.place).first }
+    private var kind: PlaceKind { chosenKind ?? previousPlace?.kind ?? type.defaultPlaceKind }
     private var method: RecordMethod { request.method }
 
     private var cannotSend: Bool {
@@ -176,6 +180,11 @@ struct RecordSheet: View {
                 picked = []
                 useTakenAt()
             }
+        }
+        .onChange(of: previousPlace) { _, previous in
+            guard place.name == filledPlace.name, place.url == filledPlace.url else { return }
+            filledPlace = previous ?? PlaceValue(kind: .home)
+            place = filledPlace
         }
         .interactiveDismissDisabled(hasDraft)
     }

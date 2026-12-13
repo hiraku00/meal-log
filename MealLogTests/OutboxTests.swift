@@ -227,4 +227,14 @@ struct OutboxTests {
         #expect(try picture(#","photoId":"p","imageId":"m""#) == .item("m"))
         #expect(Picture.item("m").path == "api/meals/item-images/m")
     }
+
+    @Test func aHistoryItemCarriesThePlaceOfTheLastRecord() throws {
+        func place(_ extra: String) throws -> PlaceValue? {
+            let json = #"{"itemId":"i","name":"テスト飲料","grams":2,"per100":{},"count":1\#(extra)}"#
+            return try JSONDecoder().decode(HistoryItemDTO.self, from: Data(json.utf8)).place
+        }
+        #expect(try place("") == nil)
+        #expect(try place(#","placeKind":"home","placeName":"""#) == PlaceValue(kind: .home))
+        #expect(try place(#","placeKind":"out","placeName":"テスト食堂""#) == PlaceValue(kind: .out, name: "テスト食堂"))
+    }
 }

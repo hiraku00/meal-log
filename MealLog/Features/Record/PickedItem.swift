@@ -15,6 +15,8 @@ struct PickedItem: Identifiable, Sendable {
     var unit: FoodUnit?
     /// 履歴の品目の画像（写真を付けなければ、記録にこれを付ける）
     var picture: Picture?
+    /// 履歴の品目を、前に記録した場所（記録する画面の既定にする）
+    var place: PlaceValue?
 
     func value(_ key: String) -> Double { (per100[key] ?? 0) * grams / 100 }
 

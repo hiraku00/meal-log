@@ -31,7 +31,15 @@ struct HistoryItemDTO: Decodable, Identifiable, Sendable {
     var count: Int
     var imageId: String?
     var photoId: String?
+    /// 最後に記録したときの場所（古いサーバーの応答には無い）
+    var placeKind: String?
+    var placeName: String?
+    var placeUrl: String?
     var id: String { itemId }
+    var place: PlaceValue? {
+        guard let kind = placeKind.flatMap(PlaceKind.init(rawValue:)) else { return nil }
+        return PlaceValue(kind: kind, name: placeName ?? "", url: placeUrl ?? "")
+    }
     /// 差し替えた画像が先、無ければ最初の写真
     var picture: Picture? { imageId.map(Picture.item) ?? photoId.map(Picture.photo) }
 }

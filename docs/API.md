@@ -16,7 +16,7 @@
 | `POST /api/meals/:id/photos`・`DELETE …?photoId=` | 記録した食事の写真を足す・差し替える・消す（「保存」「確定」のときに送る。1枚だけ残すも削除で行う） | - |
 | `PUT /api/meals/item-images`・`GET /api/meals/item-images/:id` | 履歴の品目の画像を差し替える・表示 | `HistoryItemDTO.imageId` / `photoId` |
 | `GET /api/meals/status?ids=` | 解析待ちがあるときだけ。前では60秒ごと最大15回。写真を直してから保存するときは、ぶつかりの確認に1件だけ読む（送る前と後） | `MealStatusDTO` |
-| `GET /api/meals/history?mealType=&q=` | 履歴の候補（入力が止まってから1回） | `HistoryDTO`（`Core/API/FoodDTO.swift`） |
+| `GET /api/meals/history?mealType=&q=` | 履歴の候補（入力が止まってから1回）。品目には最後に記録した場所が付く | `HistoryDTO`（`Core/API/FoodDTO.swift`） |
 | `GET /api/meals/foods/export?version=` | 成分表を端末に取る（確認は1日1回まで。同じ版は304） | `FoodExportDTO` |
 | `POST /api/meals/:id`（`copy`） | 確定した食事を別の時刻・食事に複製 | - |
 | `PUT /api/meals/body`・`DELETE …?day=` | 体重・体脂肪率の保存と削除 | - |
