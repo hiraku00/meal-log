@@ -20,8 +20,10 @@ final class CaptureModel {
     var message: String?
     /// 縮小している途中の枚数（縮小は画面の処理とは別の所で行う）
     private(set) var processing = 0
+    /// 写真アプリから読み込んでいる途中の枚数（iCloud にしか無い写真は時間がかかる）
+    var loading = 0
     var isFull: Bool { photos.count + processing >= Self.maxPhotos }
-    var isBusy: Bool { processing > 0 }
+    var isBusy: Bool { processing > 0 || loading > 0 }
 
     /// libraryDate は写真アプリが持っている日時。ファイルに撮影時刻が無い画像（決済の控えなど）で使う
     func add(_ data: Data, fromCamera: Bool, libraryDate: Date? = nil) async {
