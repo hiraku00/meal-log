@@ -1,6 +1,7 @@
 #!/bin/bash
 # 無料の Apple ID の署名（7日）が切れないように、再ビルドして実機へ入れ直す。
-# launchd が30分おきに呼ぶ。前の成功から5日たつまでは何もしない。--force でその確認を飛ばす。
+# launchd が30分おきに呼ぶ。前の成功から5日たつまでは何もしない（入れたアプリの署名の残りが2日以下なら待たない）。
+# --force でその確認を飛ばす。
 # `devicectl device uninstall` は絶対に使わない（端末の送信待ちが消える）。
 
 set -euo pipefail
@@ -11,6 +12,8 @@ REBUILD_INTERVAL_DAYS=5
 PROFILE_REFRESH_THRESHOLD_DAYS=2
 PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 STATE_FILE="$LOG_DIR/last_success"
+# 端末に入っているアプリの署名の期限。Mac のプロファイルは、入れるのに失敗しても新しくなるので別に持つ
+EXPIRY_FILE="$LOG_DIR/installed_expiry"
 FORCE=false
 [[ "${1:-}" == "--force" ]] && FORCE=true
 
@@ -22,7 +25,7 @@ prune_old_logs
 
 if ! $FORCE && [[ -f "$STATE_FILE" ]]; then
   ELAPSED_DAYS=$(( ($(date +%s) - $(cat "$STATE_FILE")) / 86400 ))
-  if (( ELAPSED_DAYS < REBUILD_INTERVAL_DAYS )); then
+  if (( ELAPSED_DAYS < REBUILD_INTERVAL_DAYS )) && ! expiry_near "$EXPIRY_FILE" "$PROFILE_REFRESH_THRESHOLD_DAYS"; then
     echo "前の成功から ${ELAPSED_DAYS} 日（${REBUILD_INTERVAL_DAYS} 日で再ビルド）。何もしません。" >> "$LOG_FILE"
     exit 0
   fi
@@ -55,10 +58,7 @@ for f in "$PROFILE_DIR"/*.mobileprovision; do
   [[ -e "$f" ]] || continue
   APP_ID=$(security cms -D -i "$f" 2>/dev/null | plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null || true)
   [[ "$APP_ID" == *".$BUNDLE_ID" || "$APP_ID" == *".$BUNDLE_ID.widget" ]] || continue
-  EXPIRATION=$(security cms -D -i "$f" 2>/dev/null | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
-  # 値は UTC
-  EXPIRATION_EPOCH=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$EXPIRATION" +%s 2>/dev/null || echo 0)
-  REMAINING_DAYS=$(( (EXPIRATION_EPOCH - $(date +%s)) / 86400 ))
+  REMAINING_DAYS=$(( ($(profile_expiry_epoch "$f") - $(date +%s)) / 86400 ))
   if (( REMAINING_DAYS <= PROFILE_REFRESH_THRESHOLD_DAYS )); then
     echo "プロファイルの残り ${REMAINING_DAYS} 日。作り直します。" >> "$LOG_FILE"
     rm -f "$f"
@@ -73,6 +73,7 @@ xcodebuild "${BUILD_ARGS[@]}" build >> "$LOG_FILE" 2>&1 || fail build_failed
 
 PRODUCTS_DIR=$(xcodebuild "${BUILD_ARGS[@]}" -showBuildSettings 2>>"$LOG_FILE" | sed -n 's/^ *TARGET_BUILD_DIR = //p' | head -n 1)
 xcrun devicectl device install app --device "$DEVICE_ID" "$PRODUCTS_DIR/MealLog.app" >> "$LOG_FILE" 2>&1 || fail install_failed
+record_installed_expiry "$PRODUCTS_DIR/MealLog.app" "$EXPIRY_FILE"
 
 report success ' | .lastRebuildSuccessAt = $now'
 "$SCRIPT_DIR/push_connection.sh" >> "$LOG_FILE" 2>&1 || echo "接続情報の送信に失敗しました。" >> "$LOG_FILE"
