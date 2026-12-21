@@ -23,6 +23,9 @@ echo "=== $(date) : check ===" >> "$LOG_FILE"
 source "$SCRIPT_DIR/lib_status.sh"
 prune_old_logs
 
+# 端末にしかないデータを Mac に写す（間隔の確認と端末のロックは中でやる。失敗しても再ビルドは続ける）
+LOG_FILE="$LOG_FILE" "$SCRIPT_DIR/backup_device_data.sh" || true
+
 if ! $FORCE && [[ -f "$STATE_FILE" ]]; then
   ELAPSED_DAYS=$(( ($(date +%s) - $(cat "$STATE_FILE")) / 86400 ))
   if (( ELAPSED_DAYS < REBUILD_INTERVAL_DAYS )) && ! expiry_near "$EXPIRY_FILE" "$PROFILE_REFRESH_THRESHOLD_DAYS"; then
