@@ -20,7 +20,7 @@ struct TrendsView: View {
 
     private func date(_ day: String) -> Date { MealClock.date(of: day) ?? .now }
     private var domain: ClosedRange<Date> { date(from).addingTimeInterval(-43200)...date(to).addingTimeInterval(43200) }
-    private var selectedDay: String? { selected.map(MealClock.day(of:)) }
+    private var selectedDay: String? { selected.map(MealClock.pickedDay) }
 
     var body: some View {
         NavigationStack {

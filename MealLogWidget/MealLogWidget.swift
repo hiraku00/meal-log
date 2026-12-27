@@ -40,16 +40,7 @@ struct Entry: TimelineEntry {
 }
 
 struct Provider: TimelineProvider {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Bangkok")!
-        return calendar
-    }
-
-    private func day(_ date: Date) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
-    }
+    private func day(_ date: Date) -> String { MealZone.day(of: date, in: MealZone.zone(at: date)) }
 
     private func entry(_ date: Date) -> Entry {
         let saved = WidgetSnapshot.load()
@@ -67,6 +58,7 @@ struct Provider: TimelineProvider {
     /// 日が変わったら、前の日の数字を出さない
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let now = Date.now
+        let calendar = MealZone.calendar(MealZone.zone(at: now))
         let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
         completion(Timeline(entries: [entry(now), entry(midnight)], policy: .after(midnight)))
     }

@@ -5,7 +5,7 @@ import Security
 /// ウィジェットは通信しない（接続情報を持たせず、本番を叩かない）。
 /// 無料の署名では App Group が使えないので、アプリとウィジェットで共有する Keychain のグループに置く。
 struct WidgetSnapshot: Codable, Equatable, Sendable {
-    /// YYYY-MM-DD（Asia/Bangkok）
+    /// YYYY-MM-DD（滞在先の日付。MealZone）
     var day: String
     var eaten: Double
     var goal: Double
