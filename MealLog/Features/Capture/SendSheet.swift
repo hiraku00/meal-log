@@ -41,7 +41,7 @@ struct RecordRequest: Identifiable {
         case .dinner: 19
         }
         let noon = MealClock.date(of: day) ?? now
-        return MealClock.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: noon) ?? noon
+        return MealClock.calendar(at: noon).date(bySettingHour: hour, minute: 0, second: 0, of: noon) ?? noon
     }
 }
 
@@ -118,7 +118,7 @@ struct RecordSheet: View {
                         }
                         .pickerStyle(.segmented)
                         DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
-                            .environment(\.timeZone, MealClock.timeZone)
+                            .environment(\.timeZone, MealClock.timeZone(at: eatenAt))
                         Picker("場所", selection: Binding(get: { kind }, set: { chosenKind = $0 })) {
                             ForEach(PlaceKind.allCases, id: \.self) { Text($0.label).tag($0) }
                         }

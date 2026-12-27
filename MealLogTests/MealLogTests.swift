@@ -21,6 +21,28 @@ struct MealLogTests {
         #expect(MealClock.timeLabel("2026-01-01T05:10:00.000Z") == "12:10")
     }
 
+    @Test func duringTheStayTimesAndDaysAreInJapan() throws {
+        #expect(MealClock.timeLabel("2026-12-26T03:10:00.000Z") == "12:10")
+        #expect(MealClock.day(of: try #require(MealClock.parse("2026-12-26T14:59:59Z"))) == "2026-12-26")
+        #expect(MealClock.day(of: try #require(MealClock.parse("2026-12-26T15:00:00Z"))) == "2026-12-27")
+        #expect(MealClock.iso(try #require(MealClock.parse("2026-12-26T03:10:00Z"))) == "2026-12-26T12:10:00+09:00")
+        #expect(MealClock.defaultMealType(at: try #require(MealClock.parse("2026-12-26T01:00:00Z"))) == .lunch)
+        // 25日の深夜（バンコク）の食事は、26日へ動かさない
+        #expect(MealClock.day(of: try #require(MealClock.parse("2026-12-25T16:30:00Z"))) == "2026-12-25")
+        #expect(MealClock.timeLabel("2026-12-25T16:30:00Z") == "23:30")
+        // 境目をまたいで日を送っても、1日ずつ動く
+        #expect(MealClock.shift("2026-12-25", by: 1) == "2026-12-26")
+        #expect(MealClock.shift("2026-12-26", by: -1) == "2026-12-25")
+    }
+
+    @Test func afterTheLastDayItReturnsToBangkok() throws {
+        let stays = [MealZone.Stay(from: "2026-12-26", to: "2027-01-10")]
+        #expect(MealZone.zone(at: try #require(MealClock.parse("2027-01-10T14:59:59Z")), stays: stays) == MealZone.japan)
+        #expect(MealZone.zone(at: try #require(MealClock.parse("2027-01-10T15:00:00Z")), stays: stays) == MealZone.bangkok)
+        #expect(MealZone.zone(ofDay: "2027-01-10", stays: stays) == MealZone.japan)
+        #expect(MealZone.zone(ofDay: "2027-01-11", stays: stays) == MealZone.bangkok)
+    }
+
     @Test func onlyHTTPSCredentialsAreAccepted() {
         #expect(Credentials(baseURL: "http://example.com", clientId: "a", clientSecret: "b") == nil)
         #expect(Credentials(baseURL: "https://example.com", clientId: " ", clientSecret: "b") == nil)

@@ -346,7 +346,7 @@ struct DayPicker: View {
         DatePicker("日", selection: Binding(
             get: { MealClock.date(of: model.day) ?? .now },
             set: {
-                model.show(day: MealClock.day(of: $0))
+                model.show(day: MealClock.pickedDay($0))
                 dismiss()
             }), in: ...Date.now, displayedComponents: .date)
             .datePickerStyle(.graphical)

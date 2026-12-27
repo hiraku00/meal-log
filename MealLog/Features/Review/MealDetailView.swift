@@ -68,7 +68,7 @@ struct MealDetailView: View {
                 Section {
                     DisclosureGroup(isExpanded: $showsWhenWhere) {
                         DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
-                            .environment(\.timeZone, MealClock.timeZone)
+                            .environment(\.timeZone, MealClock.timeZone(at: eatenAt))
                         Picker("食事", selection: $mealType) {
                             ForEach(MealType.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
@@ -300,7 +300,7 @@ struct MealDetailView: View {
     }
 
     private var whenWhere: String {
-        let time = eatenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: MealClock.timeZone))
+        let time = eatenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: MealClock.timeZone(at: eatenAt)))
         let where_ = place.kind == .out ? (place.name.isEmpty ? PlaceKind.out.label : place.name) : PlaceKind.home.label
         return "\(mealType.label)・\(time)・\(where_)"
     }

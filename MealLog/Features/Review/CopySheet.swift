@@ -24,7 +24,7 @@ struct CopySheet: View {
                     }
                     .pickerStyle(.segmented)
                     DatePicker("食べた時刻", selection: $eatenAt, in: ...Date.now.addingTimeInterval(3600))
-                        .environment(\.timeZone, MealClock.timeZone)
+                        .environment(\.timeZone, MealClock.timeZone(at: eatenAt))
                 } footer: {
                     Text("品目と場所を写します。写真とメモは写りません。")
                 }

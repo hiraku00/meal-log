@@ -28,7 +28,7 @@ struct TargetEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
-                        .disabled(busy || draft == nil || draft?.inputError(on: MealClock.day(of: from)) != nil)
+                        .disabled(busy || draft == nil || draft?.inputError(on: MealClock.pickedDay(from)) != nil)
                 }
             }
         }
@@ -36,7 +36,7 @@ struct TargetEditor: View {
     }
 
     private func form(_ row: Binding<TargetRow>) -> some View {
-        let day = MealClock.day(of: from)
+        let day = MealClock.pickedDay(from)
         let targets = Targets.daily(row.wrappedValue, on: day)
         let kcal = row.wrappedValue.energy(on: day)
         let calculated = row.wrappedValue.mode == "calc"
@@ -130,7 +130,7 @@ struct TargetEditor: View {
 
     private func save() {
         guard let client = model.client, var row = draft, !busy else { return }
-        row.effectiveFrom = MealClock.day(of: from)
+        row.effectiveFrom = MealClock.pickedDay(from)
         row.kcal = row.energy(on: row.effectiveFrom)
         busy = true
         error = nil
