@@ -13,6 +13,8 @@ struct TodayView: View {
     @State private var failure: String?
     @State private var path: [String] = []
     @State private var showsDayNutrients = false
+    @State private var expiryNotice: String?
+    @Environment(\.scenePhase) private var phase
     private let actions = QuickActions.shared
 
     private var waiting: [OutboxMeal] {
@@ -85,6 +87,11 @@ struct TodayView: View {
                 }
             }
             .onChange(of: model.day) { failure = nil }
+            // ファイルを読むので、描き直しのたびではなく前に来たときだけ
+            .onChange(of: phase, initial: true) { _, phase in
+                guard phase == .active else { return }
+                expiryNotice = DeviceSchedule.expiryNotice(expiration: ProvisioningInfo.expirationDate(), rebuild: RebuildStatus.load())
+            }
             .onChange(of: !path.isEmpty || weighing) { _, open in model.holdDay(open) }
             .refreshable {
                 failure = nil
@@ -200,6 +207,9 @@ struct TodayView: View {
         }
         if let failure {
             list.append(Notice(id: "failure", icon: "exclamationmark.triangle", text: failure, action: ("閉じる", { self.failure = nil })))
+        }
+        if let expiryNotice {
+            list.append(Notice(id: "expiry", icon: "calendar.badge.exclamationmark", text: expiryNotice))
         }
         if model.needsAppUpdate {
             list.append(Notice(id: "update", icon: "arrow.down.circle", text: "アプリの更新が必要です（Mac の自動の再ビルドで直ります）"))

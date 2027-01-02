@@ -34,6 +34,8 @@ security add-generic-password -s meal-log:ios-token -a '<Client ID>' -w
 ./scripts/rebuild_and_install.sh --force
 ```
 
+入るのは、作業フォルダではなく GitHub の `main`。作業中のコードを試しに入れるときは `--local` を付ける。
+
 4. 署名を切らさないために、30分おきの自動再ビルドを登録する。
 
 ```bash
