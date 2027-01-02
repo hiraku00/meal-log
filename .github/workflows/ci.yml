@@ -39,20 +39,20 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-      # 署名はしない（端末のIDや署名チームは GitHub に置かない）
+      # 仮の署名だけ（証明書は使わない。端末のIDや署名チームは GitHub に置かない）。まったく署名しないと Keychain に書けない
       - name: ビルド
         run: |
           set -o pipefail
           xcodebuild -project MealLog.xcodeproj -scheme MealLog -configuration Debug \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD'
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=YES build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD'
       - name: テスト
         run: |
           set -o pipefail
           xcodebuild -project MealLog.xcodeproj -scheme MealLog \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
             -derivedDataPath build -resultBundlePath build/result.xcresult \
-            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO test-without-building | tee test.log
+            -parallel-testing-enabled NO test-without-building | tee test.log
       - name: 失敗したときの記録
         if: failure()
         uses: actions/upload-artifact@v7
