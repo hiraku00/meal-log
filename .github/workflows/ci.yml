@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: スクリプトの検査
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: bash の構文
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: shellcheck（エラーだけ）
+        run: shellcheck --severity=error scripts/*.sh
+
+  test:
+    name: ビルドとテスト
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      # 起動直後の環境では、シミュレーターの一覧が空のことがある。出てくるまで待つ（最大3分）
+      - name: シミュレーターを用意
+        run: |
+          for _ in $(seq 18); do
+            id=$(xcrun simctl list devices available --json |
+              jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .value[] | select(.name == "iPhone 17")] | last | .udid // empty')
+            if [ -n "$id" ]; then break; fi
+            sleep 10
+          done
+          if [ -z "$id" ]; then echo "iPhone 17 のシミュレーターがありません"; xcrun simctl list; exit 1; fi
+          echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      # 仮の署名だけ（証明書は使わない。端末のIDや署名チームは GitHub に置かない）。まったく署名しないと Keychain に書けない
+      - name: ビルド
+        run: |
+          set -o pipefail
+          xcodebuild -project MealLog.xcodeproj -scheme MealLog -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=YES build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD'
+      - name: テスト
+        run: |
+          set -o pipefail
+          xcodebuild -project MealLog.xcodeproj -scheme MealLog \
+            -destination "id=$SIMULATOR_ID" \
+            -derivedDataPath build -resultBundlePath build/result.xcresult \
+            -parallel-testing-enabled NO test-without-building | tee test.log
+      - name: 失敗したときの記録
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            build.log
+            test.log
+            build/result.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
