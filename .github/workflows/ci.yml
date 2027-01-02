@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: スクリプトの検査
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: bash の構文
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: shellcheck（エラーだけ）
+        run: shellcheck --severity=error scripts/*.sh
+
+  test:
+    name: ビルドとテスト
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      # 署名はしない（端末のIDや署名チームは GitHub に置かない）
+      - name: ビルド
+        run: |
+          set -o pipefail
+          xcodebuild -project MealLog.xcodeproj -scheme MealLog -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD'
+      - name: テスト
+        run: |
+          set -o pipefail
+          xcodebuild -project MealLog.xcodeproj -scheme MealLog \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -derivedDataPath build -resultBundlePath build/result.xcresult \
+            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO test-without-building | tee test.log
+      - name: 失敗したときの記録
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            build.log
+            test.log
+            build/result.xcresult
+          retention-days: 7
+          if-no-files-found: ignore

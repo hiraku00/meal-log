@@ -35,6 +35,7 @@ dashboard（`~/Practice/dashboard`）の食事記録（`/meals`）を、iPhone �
 | 追加: 写真を読み込んでいる間と、読み込みに失敗したときを表示する | 実装済み（2026-12-13。実機でテスト43件、利用者が実機で写真が反映されることを確認）。反映されなかった原因は未確定（端末の空き容量不足の可能性）。読み込み中・失敗の表示は画面では未確認 |
 | 追加: 端末にしかないデータ（送信待ち）を Mac に自動で写す（`scripts/backup_device_data.sh`・戻すのは `restore_device_data.sh`） | 実装済み（2026-12-20）。バックアップは実機で1回成功。復元は未確認 |
 | 追加: 日本に滞在している期間（`Shared/MealZone.swift` の `japanStays`、2026-12-26〜）だけ、時刻と日付を日本時間にする。帰る日が決まったら dashboard の `app/lib/meal-time.ts` と両方の `to` を埋める | 実装済み（2026-12-27。dashboard #378。実機でテスト45件）。画面とウィジェットの表示は実機で未確認 |
+| 追加: CI（`.github/workflows/ci.yml`。PR と main への push で、署名なしのビルド・シミュレーターでのテスト・スクリプトの検査） | 実装済み（2027-01-02） |
 
 段階を終えたらこの表を更新する。設計から変えたことは DESIGN.md の冒頭に「実装との違い」として書き足す（dashboard の docs と同じ書き方）。
 
@@ -69,4 +70,4 @@ xcodebuild -project MealLog.xcodeproj -scheme MealLog -destination 'generic/plat
 
 （`.xcodeproj` と `Info.plist` は XcodeGen が作る。Git 管理外）
 
-実機で使うときは `scripts/config.local.sh` が要る。テストは実機で走らせる方が速い（シミュレーターは2026-12-04に止まった）。
+実機で使うときは `scripts/config.local.sh` が要る。テストは実機で走らせる方が速い（シミュレーターは2026-12-04に止まった）。PR では CI が GitHub の macOS 環境（Xcode 26 系）で同じテストを走らせる。手元の Xcode だけにある API を使うと、CI で落ちる。
