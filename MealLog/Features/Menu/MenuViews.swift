@@ -53,15 +53,27 @@ struct MenuEditor: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmingDelete = false
+    @State private var confirmingLeave = false
+    /// 開いたときの内容（直したかどうかを比べる）
+    @State private var original: [String]
 
     init(menu: MenuDTO?) {
         self.menu = menu
         _name = State(initialValue: menu?.name ?? "")
         _mealType = State(initialValue: menu?.mealType ?? "")
-        _rows = State(initialValue: (menu?.items ?? []).map {
+        let rows = (menu?.items ?? []).map {
             Row(foodCode: $0.foodCode, label: $0.label, grams: $0.grams, per100: $0.per100, unitName: $0.unit?.name ?? "", unitGrams: $0.unit?.grams ?? .nan)
-        })
+        }
+        _rows = State(initialValue: rows)
+        _original = State(initialValue: Self.content(name: menu?.name ?? "", mealType: menu?.mealType ?? "", rows: rows))
     }
+
+    /// 空の数字は NaN で、NaN どうしは等しくならないので、文字にして比べる
+    private static func content(name: String, mealType: String, rows: [Row]) -> [String] {
+        [name, mealType] + rows.map { "\($0.foodCode)|\($0.label)|\($0.grams)|\($0.unitName)|\($0.unitGrams)" }
+    }
+
+    private var changed: Bool { Self.content(name: name, mealType: mealType, rows: rows) != original }
 
     private var invalid: String? {
         if name.trimmingCharacters(in: .whitespaces).isEmpty { return "名前を入れてください" }
@@ -129,7 +141,18 @@ struct MenuEditor: View {
         .disabled(busy)
         .navigationTitle(menu == nil ? "新しいメニュー" : "メニューを直す")
         .navigationBarTitleDisplayMode(.inline)
+        // 直したまま戻ると捨てることになるので、戻る前に確かめる（端からの払い・下への払いも止まる）
+        .navigationBarBackButtonHidden(changed)
+        .interactiveDismissDisabled(changed)
         .toolbar {
+            if changed {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("戻る", systemImage: "chevron.backward") { confirmingLeave = true }
+                        .confirmationDialog("保存していない変更があります", isPresented: $confirmingLeave, titleVisibility: .visible) {
+                            Button("変更を捨てて戻る", role: .destructive) { dismiss() }
+                        }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) { Button("保存") { save() }.disabled(busy || invalid != nil) }
         }
         .task(id: term) {

@@ -52,8 +52,17 @@ struct APIClient: Sendable {
         return request
     }
 
+    /// 画面を離れて通信を止めたときは、失敗ではなく取り消しとして投げる（URLSession は URLError の -999 で返す）
+    private static func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        }
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await Self.session.data(for: request)
+        let (data, response) = try await Self.load(request)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         try Self.check(status: http.statusCode, data: data)
         return (data, http)
@@ -91,7 +100,7 @@ struct APIClient: Sendable {
         let query = version.map { [URLQueryItem(name: "version", value: $0)] } ?? []
         var request = request(path: "api/meals/foods/export", query: query)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await Self.session.data(for: request)
+        let (data, response) = try await Self.load(request)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode == 304 { return nil }
         try Self.check(status: http.statusCode, data: data)

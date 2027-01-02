@@ -153,6 +153,7 @@ struct RecordSheet: View {
                             .disabled(cannotSend)
                     }
                     .padding()
+                    .background(.bar)
                 }
             }
         }

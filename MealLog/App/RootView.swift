@@ -23,7 +23,7 @@ struct RootView: View {
                     Tab("設定", systemImage: "gearshape", value: "settings") { SettingsView() }
                 }
                 // 撮るのは1タップで（DESIGN §1.1・§8.2）。食事の種類は時刻から決める
-                .tabViewBottomAccessory {
+                .captureAccessory(isShown: model.openDetails == 0) {
                     Button { actions.requested = .camera } label: {
                         Label("\(MealClock.defaultMealType(at: .now).label)を撮る", systemImage: "camera.fill")
                             .font(.headline)
@@ -69,6 +69,18 @@ struct RootView: View {
             .background(.regularMaterial, in: .rect(cornerRadius: 12))
             .padding(.horizontal)
             .padding(.bottom, 120)
+        }
+    }
+}
+
+private extension View {
+    /// 詳細ではタブと一緒に隠す。タブを隠しても、この帯は OS が残すことがある（iOS 27.0 で確認）
+    @ViewBuilder
+    func captureAccessory(isShown: Bool, @ViewBuilder content: () -> some View) -> some View {
+        if #available(iOS 26.1, *) {
+            tabViewBottomAccessory(isEnabled: isShown, content: content)
+        } else {
+            tabViewBottomAccessory(content: content)
         }
     }
 }

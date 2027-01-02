@@ -123,6 +123,7 @@ struct TargetEditor: View {
                 draft = first
                 current = "まだ設定していません（仮の値を使っています）。"
             }
+        } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
         }
