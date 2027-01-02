@@ -33,6 +33,7 @@ struct RebuildStatus: Decodable {
     var resultLabel: String {
         switch lastRebuildResult {
         case "success": "成功"
+        case "source_failed": "コードの取り出しに失敗"
         case "generate_failed": "生成に失敗"
         case "build_failed": "ビルドに失敗"
         case "install_failed": "インストールに失敗"
@@ -52,5 +53,13 @@ enum DeviceSchedule {
     /// 残りの日数（切り捨て。過ぎていれば0）
     static func days(until date: Date, now: Date = .now) -> Int {
         max(0, Int(date.timeIntervalSince(now) / 86400))
+    }
+
+    /// 署名の期限が近いのに入れ直せていないときの知らせ。Mac は残り2日以下で入れ直すので、ふだんは出ない
+    static func expiryNotice(expiration: Date?, rebuild: RebuildStatus?, now: Date = .now) -> String? {
+        guard let expiration, days(until: expiration, now: now) <= 1 else { return nil }
+        let failed = rebuild.flatMap { $0.lastRebuildResult == "success" ? nil : $0.resultLabel } ?? ""
+        let reason = failed.isEmpty ? "" : "（Mac の前回の結果: \(failed)）"
+        return "\(expiration.formatted(.dateTime.month().day().hour().minute())) にこのアプリが開けなくなります。ロックを解除して Mac につないでください\(reason)"
     }
 }

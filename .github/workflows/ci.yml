@@ -26,6 +26,8 @@ jobs:
         run: for f in scripts/*.sh; do bash -n "$f"; done
       - name: shellcheck（エラーだけ）
         run: shellcheck --severity=error scripts/*.sh
+      - name: main の取り出しと通知のテスト
+        run: scripts/test_lib_source.sh
 
   test:
     name: ビルドとテスト
