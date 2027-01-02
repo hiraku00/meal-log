@@ -78,13 +78,14 @@ struct TodayView: View {
             .navigationDestination(for: String.self) { target in
                 if target == "inbox" {
                     InboxView()
-                } else if let meal = model.model.flatMap({ ($0.meals + $0.inbox).first { $0.id == target } }) {
-                    MealDetailView(meal: meal).id(meal.status)
+                } else if let meal = model.meal(id: target) {
+                    MealDetailView(meal: meal).id(meal.id)
                 } else {
                     ContentUnavailableView("この食事は見つかりません", systemImage: "questionmark")
                 }
             }
             .onChange(of: model.day) { failure = nil }
+            .onChange(of: !path.isEmpty || weighing) { _, open in model.holdDay(open) }
             .refreshable {
                 failure = nil
                 model.outbox.flush(ignoringDelay: true)
@@ -150,7 +151,7 @@ struct TodayView: View {
     /// 通知から開く。手元に無ければ1回だけ取り直し、それでも無ければ（消された・確定したなど）確認待ちの一覧にする。
     /// 今日へ移ったときの取り直しが走っていれば、もう1回は送らずにそれを待つ
     private func open(meal id: String) {
-        func known() -> Bool { model.model.map { ($0.meals + $0.inbox).contains { $0.id == id } } ?? false }
+        func known() -> Bool { model.meal(id: id) != nil }
         Task {
             if !known() { await model.refreshIfStale(maxAge: 0) }
             path = known() ? [id] : ["inbox"]
@@ -362,6 +363,7 @@ struct OutboxRow: View {
     @Environment(AppModel.self) private var model
     let item: OutboxMeal
     @State private var confirming = false
+    @State private var fixing = false
     @State private var thumbnail: UIImage?
 
     private var status: String {
@@ -387,6 +389,7 @@ struct OutboxRow: View {
             Spacer()
             if item.stateValue != .uploading {
                 Menu("操作", systemImage: "ellipsis.circle") {
+                    if item.canFix { Button("直して送る", systemImage: "pencil") { fixing = true } }
                     Button("いま送る", systemImage: "arrow.up.circle") { model.outbox.retry(item) }
                     Button("消す", systemImage: "trash", role: .destructive) { confirming = true }
                 }
@@ -396,6 +399,7 @@ struct OutboxRow: View {
         .confirmationDialog("送っていない記録と写真を消します。元に戻せません。", isPresented: $confirming, titleVisibility: .visible) {
             Button("消す", role: .destructive) { model.outbox.discard(item) }
         }
+        .sheet(isPresented: $fixing) { OutboxFixSheet(item: item) }
         // 送る写真は長辺1568px。描き直しのたびに読まないよう、縮小した画像を1回だけ作る
         .task(id: item.clientRequestId) {
             guard let file = model.outbox.thumbnailFile(item) else { return }

@@ -9,6 +9,9 @@ import WidgetKit
 final class AppModel {
     private(set) var credentials: Credentials?
     private(set) var day: String = MealClock.day(of: .now)
+    /// 最後に確かめた「今日」
+    @ObservationIgnored private var knownToday = MealClock.day(of: .now)
+    @ObservationIgnored private var holdsDay = false
     private(set) var model: MealsModelDTO?
     private(set) var fetchedAt: Date?
     private(set) var isLoading = false
@@ -139,6 +142,30 @@ final class AppModel {
         WidgetCenter.shared.reloadAllTimelines()
         statsCache = [:]
         dataVersion += 1
+    }
+
+    func meal(id: String) -> MealDTO? {
+        model.flatMap { ($0.meals + $0.inbox).first { $0.id == id } }
+    }
+
+    /// 食事の詳細や体重を開いているあいだは、日を動かさない（開いているものが別の日のものになる）
+    func holdDay(_ hold: Bool) {
+        holdsDay = hold
+        followToday()
+    }
+
+    /// 今日を見ていたまま日付が変わったら、新しい今日へ移る（前の日に記録してしまわないように）。
+    /// 人が選んだ過去の日は動かさない
+    func followToday(now: Date = .now) {
+        guard !holdsDay else { return }
+        let today = MealClock.day(of: now)
+        let next = Self.dayToShow(showing: day, lastToday: knownToday, today: today)
+        knownToday = today
+        show(day: next)
+    }
+
+    nonisolated static func dayToShow(showing: String, lastToday: String, today: String) -> String {
+        showing == lastToday ? today : showing
     }
 
     func show(day newDay: String) {

@@ -163,7 +163,7 @@ struct OutboxTests {
         let food = PickedItem(source: .food(code: "T01"), name: "テスト食品", grams: 120, per100: ["kcal": 150])
         let past = PickedItem(source: .past(itemId: "a"), name: "前の料理", grams: 50, per100: [:])
         #expect(PickedItem.json([food], menu: true) == #"[{"foodCode":"T01","grams":120,"label":"テスト食品"}]"#)
-        #expect(PickedItem.json([past, food], menu: false) == #"[{"grams":50,"itemId":"a","kind":"past"},{"foodCode":"T01","grams":120,"kind":"food","label":"テスト食品"}]"#)
+        #expect(PickedItem.json([past, food], menu: false) == #"[{"grams":50,"itemId":"a","kind":"past","label":"前の料理"},{"foodCode":"T01","grams":120,"kind":"food","label":"テスト食品"}]"#)
         #expect(food.value("kcal") == 180)
         let meal = OutboxMeal(eatenAt: .now, mealType: .dinner, placeKind: .home)
         meal.itemsField = "menuItems"

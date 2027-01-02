@@ -3,7 +3,7 @@ import Network
 import Observation
 import SwiftData
 
-/// 送信待ちを持ち、送る。自動で送り直すのは、前に来たとき・ネットワークが戻ったとき・OS の定期起動だけ。
+/// 送信待ちを持ち、送る。自動で送り直すのは、失敗から決まった時間の後（RetryPolicy。回数の上限あり）・前に来たとき・ネットワークが戻ったとき・OS の定期起動。
 @MainActor @Observable
 final class Outbox {
     private(set) var items: [OutboxMeal] = []
@@ -20,11 +20,15 @@ final class Outbox {
     @ObservationIgnored private let send: (URLRequest, URL, UUID) -> Void
     @ObservationIgnored private var credentials: () -> Credentials? = { nil }
     @ObservationIgnored private var wasOffline = false
+    @ObservationIgnored private let retryDelay: (Int) -> TimeInterval?
+    @ObservationIgnored private var retryTimer: Task<Void, Never>?
 
     init(container: ModelContainer, files: OutboxFiles = OutboxFiles(),
-         send: @escaping (URLRequest, URL, UUID) -> Void = { UploadService.shared.upload($0, file: $1, id: $2) }) {
+         send: @escaping (URLRequest, URL, UUID) -> Void = { UploadService.shared.upload($0, file: $1, id: $2) },
+         retryDelay: @escaping (Int) -> TimeInterval? = RetryPolicy.delay(afterAttempt:)) {
         context = ModelContext(container)
         self.files = files
+        self.retryDelay = retryDelay
         self.send = send
         reload()
     }
@@ -56,6 +60,18 @@ final class Outbox {
     private func commit() {
         try? context.save()
         reload()
+        scheduleRetry()
+    }
+
+    /// いちばん早い再送の時刻に1回だけ起きる。時刻の来ているもの（接続情報が無くて送れないなど）は待たない（空回りしない）
+    private func scheduleRetry() {
+        retryTimer?.cancel()
+        retryTimer = nil
+        guard !isBlocked, let next = items.filter({ $0.stateValue == .queued && $0.nextAttemptAt > .now }).map(\.nextAttemptAt).min() else { return }
+        retryTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 0.1)) } catch { return }
+            self?.flush()
+        }
     }
 
     /// 写真とレコードを保存してから送り始める。保存できなければ投げる（画面は閉じない）
@@ -130,7 +146,7 @@ final class Outbox {
         case .retry(let message):
             item.attempts += 1
             item.lastError = message
-            if let delay = RetryPolicy.delay(afterAttempt: item.attempts) {
+            if let delay = retryDelay(item.attempts) {
                 item.stateValue = .queued
                 item.nextAttemptAt = .now.addingTimeInterval(delay)
             } else {
@@ -148,6 +164,12 @@ final class Outbox {
         item.nextAttemptAt = .now
         commit()
         flush()
+    }
+
+    /// サーバーが断った記録を、直して送り直す
+    func resend(_ item: OutboxMeal, with fix: OutboxFix) {
+        fix.apply(to: item)
+        retry(item)
     }
 
     /// 接続情報を入れ直した

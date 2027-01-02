@@ -79,7 +79,7 @@ struct RecordSheet: View {
 
     private var cannotSend: Bool {
         if sent || capture.isBusy || (kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil) { return true }
-        if method.usesItems { return items.isEmpty || items.contains { !($0.grams > 0 && $0.grams <= 5000) } }
+        if method.usesItems { return items.isEmpty || items.count > PickedItem.maxCount || items.contains { !($0.grams > 0 && $0.grams <= 5000) } }
         return capture.photos.isEmpty
     }
 
@@ -141,6 +141,9 @@ struct RecordSheet: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 8) {
+                        if items.count > PickedItem.maxCount {
+                            Text("1回に記録できるのは\(PickedItem.maxCount)品までです").font(.callout).foregroundStyle(.red)
+                        }
                         if method.usesItems {
                             PickedBar(items: items) { withAnimation { proxy.scrollTo(PickedSection.anchor, anchor: .top) } }
                         }

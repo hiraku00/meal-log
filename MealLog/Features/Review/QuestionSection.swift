@@ -1,15 +1,21 @@
 import SwiftUI
 
+/// 書きかけの答え。欄が画面の外に出ても失わないよう、詳細の画面が持つ
+struct AnswerDraft {
+    var choices: [String: String] = [:]
+    var texts: [String: String] = [:]
+    var extra = ""
+
+    var isEmpty: Bool { choices.isEmpty && texts.values.allSatisfy(\.isEmpty) && extra.isEmpty }
+}
+
 /// 解析の「確かめたいこと」に、その場で答える。問いごとに はい・いいえ と ひとこと（両方使える）、任意で ほかに伝えること
 struct QuestionSection: View {
     let questions: [String]
+    @Binding var draft: AnswerDraft
     let send: (_ answers: [QuestionAnswer], _ extra: String) -> Void
 
-    @State private var choices: [String: String] = [:]
-    @State private var texts: [String: String] = [:]
-    @State private var extra = ""
-
-    private var answers: [QuestionAnswer] { QuestionAnswer.compose(questions: questions, choices: choices, texts: texts) }
+    private var answers: [QuestionAnswer] { QuestionAnswer.compose(questions: questions, choices: draft.choices, texts: draft.texts) }
 
     var body: some View {
         Section {
@@ -27,10 +33,10 @@ struct QuestionSection: View {
                 }
                 .padding(.vertical, 2)
             }
-            TextField("ほかに伝えること（任意・メモに足します）", text: $extra, axis: .vertical)
+            TextField("ほかに伝えること（任意・メモに足します）", text: $draft.extra, axis: .vertical)
             // 押したらすぐ送る（答えることが解析し直すことなので、確認は挟まない）
             Button {
-                send(answers, extra)
+                send(answers, draft.extra)
             } label: {
                 Label("答えて解析し直す", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
             }
@@ -45,9 +51,9 @@ struct QuestionSection: View {
 
     /// 押すと選び、もう一度押すと外す。行の中で別々に押せるよう、plain のボタンにする
     private func choiceButton(_ choice: String, for question: String) -> some View {
-        let selected = choices[question] == choice
+        let selected = draft.choices[question] == choice
         return Button {
-            choices[question] = selected ? nil : choice
+            draft.choices[question] = selected ? nil : choice
         } label: {
             Text(choice)
                 .font(.body.weight(.bold))
@@ -60,6 +66,6 @@ struct QuestionSection: View {
     }
 
     private func text(for question: String) -> Binding<String> {
-        Binding { texts[question] ?? "" } set: { texts[question] = String($0.prefix(100)) }
+        Binding { draft.texts[question] ?? "" } set: { draft.texts[question] = String($0.prefix(100)) }
     }
 }
