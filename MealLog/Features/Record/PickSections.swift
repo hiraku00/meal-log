@@ -192,17 +192,15 @@ struct PickedSection: View {
                             Text("\(Int(item.value("kcal").rounded()))kcal").foregroundStyle(.secondary)
                         }
                         HStack {
-                            Button("減らす", systemImage: "minus") { item.adjust(by: -item.step) }
+                            StepButton(title: "\(item.name)を減らす", icon: "minus") { item.adjust(by: -item.step) }
                             TextField("g", value: $item.grams, format: .number)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 70)
                             Text(item.unit.map { "g（1\($0.name) = \($0.grams.formatted())g）" } ?? "g")
                             Spacer()
-                            Button("増やす", systemImage: "plus") { item.adjust(by: item.step) }
+                            StepButton(title: "\(item.name)を増やす", icon: "plus") { item.adjust(by: item.step) }
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
                     }
                 }
                 .onDelete { items.remove(atOffsets: $0) }
@@ -215,6 +213,25 @@ struct PickedSection: View {
 
     /// 下の帯から飛ぶ先
     static let anchor = "picked"
+}
+
+/// 量の ± ボタン。指で押せる大きさ（44pt）にする
+private struct StepButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .frame(width: 52, height: 44)
+                .background(Color.accentColor.opacity(0.15), in: .rect(cornerRadius: 10))
+        }
+        // 行の中で別々に押せるように
+        .buttonStyle(.borderless)
+        .accessibilityLabel(title)
+    }
 }
 
 /// 画面の下に出す、選んだ物の帯。押すと量を直すところへ飛ぶ

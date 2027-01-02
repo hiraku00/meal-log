@@ -14,6 +14,8 @@ final class AppModel {
     @ObservationIgnored private var holdsDay = false
     private(set) var model: MealsModelDTO?
     private(set) var fetchedAt: Date?
+    /// 食事の詳細を開いている数。開いているあいだは「撮る」を隠す
+    var openDetails = 0
     private(set) var isLoading = false
     private(set) var errorMessage: String?
     private(set) var lastSuccessAt: Date?

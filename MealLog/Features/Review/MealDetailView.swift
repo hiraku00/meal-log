@@ -49,6 +49,8 @@ struct MealDetailView: View {
             if let meal = model.meal(id: latest.id) { opened.adoptPhotos(from: meal) }
         }
         .id(opened.generation)
+        .onAppear { model.openDetails += 1 }
+        .onDisappear { model.openDetails -= 1 }
         .onChange(of: "\(latest.updatedAt ?? "")|\(latest.status.rawValue)|\(isEditing)") {
             opened.sync(with: latest, isEditing: isEditing)
         }
@@ -112,7 +114,6 @@ private struct MealEditor: View {
 
     var body: some View {
         Form {
-            photoSection
             if meal.status != .confirmed {
                 Section {
                     LabeledContent("状態") { StatusChip(status: meal.status).font(.body) }
@@ -126,6 +127,7 @@ private struct MealEditor: View {
                     reanalyze(answers: answers, extra: extra)
                 }
             }
+            photoSection
             if !waiting {
                 itemSection
                 memoSection
@@ -491,6 +493,11 @@ struct InboxView: View {
                         MealRow(meal: meal)
                     }
                 }
+            }
+        }
+        .overlay {
+            if let data = model.model, model.visible(data.inbox).isEmpty {
+                ContentUnavailableView("確認待ちはありません", systemImage: "checkmark.circle", description: Text("写真の解析が終わると、ここに出ます"))
             }
         }
         .navigationTitle("確認・解析待ち")

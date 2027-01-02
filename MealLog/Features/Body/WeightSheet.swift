@@ -10,6 +10,7 @@ struct WeightSheet: View {
     @State private var started = false
     @State private var busy = false
     @State private var error: String?
+    @State private var confirmingDelete = false
 
     /// 前回の値の前後 20kg だけ（2,800 行のホイールは重い）
     /// 回しているあいだに範囲が動かないように、開いたときの値で決める
@@ -34,7 +35,13 @@ struct WeightSheet: View {
                 if badFat { Text("体脂肪率は2〜70%にしてください").foregroundStyle(.red) }
                 if let error { Text(error).foregroundStyle(.red) }
                 if existing != nil {
-                    Button("この日の記録を消す", role: .destructive) { run { try await $0.deleteBody(day: model.day) } }
+                    Button("この日の記録を消す", role: .destructive) { confirmingDelete = true }
+                        .confirmationDialog("\(MealClock.title(of: model.day))の体重と体脂肪率を消します。元に戻せません。", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                            Button("消す", role: .destructive) {
+                                let day = model.day
+                                run { try await $0.deleteBody(day: day) }
+                            }
+                        }
                 }
             }
             .disabled(busy)

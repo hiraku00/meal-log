@@ -79,7 +79,7 @@ struct DeviceStatusView: View {
             } header: {
                 Text("Mac 側の自動処理")
             } footer: {
-                Text("Mac が30分おきに確認し、前の成功から5日たつと入れ直します。")
+                Text("Mac が30分おきに確認し、前の成功から5日たつか、許可証の残りが2日以下になると入れ直します。")
             }
             Section {
                 LabeledContent("送信待ち", value: "\(model.outbox.items.count)件")
@@ -89,7 +89,7 @@ struct DeviceStatusView: View {
             } header: {
                 Text("データ")
             } footer: {
-                Text("記録と写真の正本は dashboard にあるので、Mac へのバックアップはしていません。端末にだけあるのは送信待ちです。アプリで撮った写真は写真ライブラリにも保存します（設定で止められます）。")
+                Text("記録と写真の正本は dashboard にあります。端末にだけあるのは送信待ちで、Mac につながったときに自動で写しを取ります。アプリで撮った写真は写真ライブラリにも保存します（設定で止められます）。")
             }
             Section {
                 if let foods {
