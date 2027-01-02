@@ -1,10 +1,68 @@
 import SwiftUI
 
-/// 確認・修正（DESIGN §8.5）。保存と確定はオンラインで行う（編集の送信待ちは作らない）。
+/// 開いている食事。直している途中に取り直しが届いても、開いたときの内容と updatedAt を保つ。
+/// 新しい updatedAt に差し替えると、ほかの画面の変更に気づかずに上書きしてしまう（DESIGN §5.5）。
+struct OpenedMeal {
+    private(set) var meal: MealDTO
+    /// 変わったら、画面を新しい内容で作り直す
+    private(set) var generation = 0
+
+    init(_ meal: MealDTO) { self.meal = meal }
+
+    /// 直していないときだけ、届いた新しい内容に揃える
+    mutating func sync(with latest: MealDTO, isEditing: Bool) {
+        guard !isEditing, latest.updatedAt != meal.updatedAt || latest.status != meal.status else { return }
+        meal = latest
+        generation += 1
+    }
+
+    /// 自分で送った写真の分だけを取り込む（直している内容は残すので、画面は作り直さない）。
+    /// 写真のほかも変わっていれば、ほかの画面の変更なので時刻は進めない（保存のときに、どうするかを聞く）
+    mutating func adoptPhotos(from latest: MealDTO) {
+        meal.photoIds = latest.photoIds
+        if Self.content(latest) == Self.content(meal) { meal.updatedAt = latest.updatedAt }
+    }
+
+    /// 写真のほかで、この画面が直すもの
+    private static func content(_ meal: MealDTO) -> [String] {
+        [meal.status.rawValue, meal.note, meal.eatenAt, meal.mealType.rawValue, meal.placeKind ?? "", meal.placeName, meal.placeUrl ?? ""]
+            + meal.items.map { "\($0.id)|\($0.name)|\($0.grams)" }
+            + meal.totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+    }
+}
+
+/// 確認・修正（DESIGN §8.5）
 struct MealDetailView: View {
+    @Environment(AppModel.self) private var model
+    let latest: MealDTO
+    @State private var opened: OpenedMeal
+    @State private var isEditing = false
+
+    init(meal: MealDTO) {
+        latest = meal
+        _opened = State(initialValue: OpenedMeal(meal))
+    }
+
+    var body: some View {
+        MealEditor(meal: opened.meal, isEditing: $isEditing) {
+            await model.refresh()
+            if let meal = model.meal(id: latest.id) { opened.adoptPhotos(from: meal) }
+        }
+        .id(opened.generation)
+        .onChange(of: "\(latest.updatedAt ?? "")|\(latest.status.rawValue)|\(isEditing)") {
+            opened.sync(with: latest, isEditing: isEditing)
+        }
+    }
+}
+
+/// 直す画面。保存と確定はオンラインで行う（編集の送信待ちは作らない）。meal は開いたときの内容
+private struct MealEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let meal: MealDTO
+    @Binding var isEditing: Bool
+    /// 写真だけ送れて、残りを送れなかったとき（写真の id と時刻が進んでいる）
+    let photosSent: () async -> Void
 
     @State private var items: [EditItem]
     @State private var eatenAt: Date
@@ -25,9 +83,12 @@ struct MealDetailView: View {
     @State private var staleConflict = false
     @State private var lastConfirm = false
     @State private var showsNutrients = false
+    @State private var answerDraft = AnswerDraft()
 
-    init(meal: MealDTO) {
+    init(meal: MealDTO, isEditing: Binding<Bool>, photosSent: @escaping () async -> Void) {
         self.meal = meal
+        _isEditing = isEditing
+        self.photosSent = photosSent
         _items = State(initialValue: meal.items.map(EditItem.init))
         _eatenAt = State(initialValue: MealClock.parse(meal.eatenAt) ?? .now)
         _mealType = State(initialValue: meal.mealType)
@@ -41,6 +102,10 @@ struct MealDetailView: View {
     private var canAnalyze: Bool { !meal.photoIds.isEmpty }
     private var memoChanged: Bool { memo != meal.note }
     private var changed: Bool { dirty || memoChanged || !photos.isEmpty }
+    /// 画面を作り直すと、失うものがある
+    private var inUse: Bool {
+        changed || !answerDraft.isEmpty || busy || staleConflict || adding || copying || showsNutrients || editing != nil
+    }
     private var badURL: Bool { place.kind == .out && !place.url.isEmpty && PlaceURL.extract(place.url) == nil }
 
     private func total(_ key: String) -> Int { Int(items.reduce(0) { $0 + $1.value(key) }.rounded()) }
@@ -57,7 +122,7 @@ struct MealDetailView: View {
             }
             // 解析が聞いてきたことは、いちばん上で、その場で答えられるようにする
             if meal.status == .ready, canAnalyze, let questions = meal.notes?.questions, !questions.isEmpty {
-                QuestionSection(questions: questions) { answers, extra in
+                QuestionSection(questions: questions, draft: $answerDraft) { answers, extra in
                     reanalyze(answers: answers, extra: extra)
                 }
             }
@@ -142,6 +207,7 @@ struct MealDetailView: View {
         }
         // 下の「保存・確定」と、タブの「撮る」が重ならないように、詳細ではタブを隠す
         .toolbar(.hidden, for: .tabBar)
+        .onChange(of: inUse, initial: true) { isEditing = inUse }
         .onChange(of: eatenAt) { dirty = true }
         .onChange(of: mealType) { dirty = true }
         .onChange(of: place) { dirty = true }
@@ -351,14 +417,16 @@ struct MealDetailView: View {
         Task {
             defer { busy = false }
             var pending = photos
+            var sentPhotos = false
             do {
                 try await check(client)
                 do {
                     try await pending.apply(mealId: meal.id, client: client)
+                    sentPhotos = pending != photos
                     photos = pending
                 } catch {
+                    sentPhotos = pending != photos
                     photos = pending
-                    await model.refresh()
                     throw error
                 }
                 try await work(client)
@@ -371,6 +439,7 @@ struct MealDetailView: View {
                 staleConflict = true
             } catch {
                 self.error = error.localizedDescription
+                if sentPhotos { await photosSent() }
             }
         }
     }

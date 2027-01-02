@@ -37,6 +37,8 @@ struct RootView: View {
                 }
             }
         }
+        // 開いたまま日付が変わったとき
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in model.followToday() }
         .onChange(of: phase, initial: true) { _, newPhase in
             if newPhase == .background {
                 model.stopPolling()
@@ -44,6 +46,7 @@ struct RootView: View {
                 BackgroundRefresh.schedule()
             }
             guard newPhase == .active else { return }
+            model.followToday()
             model.importConnectionFile()
             Task {
                 await model.outbox.resume()

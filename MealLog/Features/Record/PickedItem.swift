@@ -7,6 +7,9 @@ struct PickedItem: Identifiable, Sendable {
         case past(itemId: String)
     }
 
+    /// 1回に記録できる品目の数（dashboard の MAX_ITEMS）
+    static let maxCount = 30
+
     let id = UUID()
     var source: Source
     var name: String
@@ -27,11 +30,11 @@ struct PickedItem: Identifiable, Sendable {
         grams = min(5000, max(unit.map { $0.grams / 2 } ?? 1, ((grams + delta) * 10).rounded() / 10))
     }
 
-    /// POST /api/meals の menuItems / pickedItems（dashboard の web と同じ形）
+    /// POST /api/meals の menuItems / pickedItems（dashboard の web と同じ形。過去の品目の label はサーバーは読まず、送れなかったときに直す画面で名前を出すため）
     static func json(_ items: [PickedItem], menu: Bool) -> String {
         let list: [[String: Any]] = items.map { item in
             switch item.source {
-            case .past(let itemId): ["kind": "past", "itemId": itemId, "grams": item.grams]
+            case .past(let itemId): ["kind": "past", "itemId": itemId, "label": item.name, "grams": item.grams]
             case .food(let code):
                 menu ? ["foodCode": code, "label": item.name, "grams": item.grams]
                      : ["kind": "food", "foodCode": code, "label": item.name, "grams": item.grams]
